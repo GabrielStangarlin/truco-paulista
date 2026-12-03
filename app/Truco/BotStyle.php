@@ -37,7 +37,7 @@ enum BotStyle: string
         };
     }
 
-    /** Uma frase curta para mostrar na mesa. */
+    /** Uma frase curta a explicar o estilo (não aparece na mesa: os jogadores descobrem-no a jogar). */
     public function hint(): string
     {
         return match ($this) {
