@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Botão "Run workflow" no separador Actions, para correr os testes à mão.
+  workflow_dispatch:
 
 jobs:
   tests:
