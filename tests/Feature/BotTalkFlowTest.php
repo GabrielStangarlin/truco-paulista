@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\ChatMessageSent;
+use App\Truco\BotStyle;
 use App\Truco\BotTalk;
 use App\Truco\RoomService;
 use App\Truco\TrucoGame;
@@ -76,8 +77,46 @@ class BotTalkFlowTest extends TestCase
 
         $personas = array_column(array_slice($seats, 1), 'persona');
         $this->assertCount(3, array_unique($personas));
+        $this->assertCount(3, array_unique(array_column(array_slice($seats, 1), 'name')), 'Nomes repetidos na mesa');
         foreach ([1, 2, 3] as $seat) {
-            $this->assertSame(config("truco_falas.{$seats[$seat]['persona']}.name"), $seats[$seat]['name']);
+            $this->assertContains($seats[$seat]['name'], config("truco_falas.{$seats[$seat]['persona']}.names"));
+        }
+    }
+
+    #[Test]
+    public function a_mesa_mostra_o_estilo_de_jogo_de_cada_bot_sem_mostrar_cartas(): void
+    {
+        $code = $this->tableWithBots();
+        $seats = $this->rooms()->find($code)['seats'];
+
+        $view = $this->withSession(['player_id' => 'p0'])->getJson("/s/{$code}/estado")->json('seats');
+
+        $this->assertNull($view[0]['style'], 'Humanos não têm estilo');
+        foreach ([1, 2, 3] as $seat) {
+            $style = BotStyle::from(config("truco_falas.{$seats[$seat]['persona']}.style"));
+            $this->assertSame(['value' => $style->value, 'label' => $style->label(), 'hint' => $style->hint()], $view[$seat]['style']);
+            $this->assertSame(['name', 'bot', 'away', 'style'], array_keys($view[$seat]));
+        }
+    }
+
+    #[Test]
+    public function cada_personalidade_tem_um_estilo_proprio_e_nomes_unicos(): void
+    {
+        $personas = config('truco_falas');
+        $styles = array_column($personas, 'style');
+
+        $this->assertSame($styles, array_unique($styles), 'Duas personalidades com o mesmo estilo');
+        foreach ($styles as $style) {
+            $this->assertNotNull(BotStyle::tryFrom($style), "Estilo desconhecido: {$style}");
+        }
+
+        $names = array_merge(...array_column($personas, 'names'));
+        $this->assertSame($names, array_unique($names), 'Nome de bot repetido entre personalidades');
+        foreach ($personas as $key => $persona) {
+            $this->assertContains($persona['name'], $persona['names'], $key);
+            foreach ($persona['names'] as $name) {
+                $this->assertStringStartsWith('Bot ', $name, $key);
+            }
         }
     }
 

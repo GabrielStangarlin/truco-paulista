@@ -5,6 +5,7 @@ namespace Tests\Unit\Truco;
 use App\Truco\Bot;
 use App\Truco\BotArena;
 use App\Truco\BotLevel;
+use App\Truco\BotStyle;
 use App\Truco\BotView;
 use App\Truco\TrucoGame;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -233,6 +234,106 @@ class BotTest extends TestCase
             $game = $this->game([['4o', '5e', '6c'], ['3o', '3e', '2o'], ['4e', '5o', '6e'], ['Qp', '7c', 'Ko']], score: [3, 10]);
             $move = (new Bot(new Randomizer(new Mt19937($seed)), samples: 40))->decide($game, 0, BotLevel::Dificil);
             $this->assertNotSame('truco', $move['action']);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Estilos de jogo (blefador, conservador, analista...)
+    // ------------------------------------------------------------------
+
+    public static function estilos(): array
+    {
+        $cases = [];
+        foreach (BotStyle::cases() as $style) {
+            $cases[$style->label()] = [$style];
+        }
+
+        return $cases;
+    }
+
+    #[Test]
+    #[DataProvider('estilos')]
+    public function todos_os_estilos_jogam_partidas_completas_sem_jogadas_invalidas(BotStyle $style): void
+    {
+        $arena = new BotArena(samples: 20);
+
+        foreach (BotLevel::cases() as $i => $level) {
+            $this->assertContains($arena->match($level, BotLevel::Medio, 10 + $i, $style, BotStyle::Equilibrado), [0, 1]);
+        }
+    }
+
+    #[Test]
+    public function o_blefador_pede_truco_com_mao_fraca_muito_mais_que_o_conservador(): void
+    {
+        $asks = [];
+        foreach ([BotStyle::Blefador, BotStyle::Conservador] as $style) {
+            $asks[$style->value] = 0;
+            for ($seed = 1; $seed <= 300; $seed++) {
+                $game = $this->game([['4o', '5e', '6c'], ['3o', '3e', '2o'], ['4e', '5o', '6e'], ['Qp', '7c', 'Ko']]);
+                $move = $this->bot($seed)->decide($game, 0, BotLevel::Medio, $style);
+                $asks[$style->value] += $move['action'] === 'truco' ? 1 : 0;
+            }
+        }
+
+        $this->assertGreaterThan(30, $asks['blefador'], 'O blefador quase não blefou');
+        $this->assertGreaterThan(3 * max($asks['conservador'], 1), $asks['blefador']);
+    }
+
+    #[Test]
+    public function com_mao_media_o_destemido_paga_para_ver_e_o_conservador_corre(): void
+    {
+        // Vira 7: a manilha é a dama. Valete, valete e rei: jogo mediano.
+        $hands = [['4o', '5o', '6o'], ['Jo', 'Je', 'Ko'], ['4e', '5e', '6e'], ['7e', '7c', '3o']];
+
+        foreach ([[BotStyle::Destemido, 'accept'], [BotStyle::Conservador, 'run']] as [$style, $expected]) {
+            $game = $this->game($hands);
+            $game->apply(0, 'truco');
+
+            $this->assertSame(['action' => $expected], $this->bot()->decide($game, 1, BotLevel::Medio, $style), $style->label());
+        }
+    }
+
+    #[Test]
+    #[DataProvider('estilos')]
+    public function nenhum_estilo_corre_quando_correr_da_a_partida_aos_adversarios(BotStyle $style): void
+    {
+        foreach (BotLevel::cases() as $level) {
+            $game = $this->game([['4o', '5e', '6c'], ['3o', '3e', '2o'], ['4e', '5o', '6e'], ['7e', '7c', 'Ko']], score: [2, 9]);
+            $game->apply(0, 'truco');
+            $game->apply(1, 'raise');
+
+            if ($level === BotLevel::Facil) {
+                continue; // o fácil não olha para o placar
+            }
+            $this->assertContains($this->bot()->decide($game, 0, $level, $style)['action'], ['accept', 'raise'], $level->label());
+        }
+    }
+
+    #[Test]
+    #[DataProvider('estilos')]
+    public function nenhum_estilo_blefa_no_dificil_quando_perder_daria_a_partida(BotStyle $style): void
+    {
+        for ($seed = 1; $seed <= 25; $seed++) {
+            $game = $this->game([['4o', '5e', '6c'], ['3o', '3e', '2o'], ['4e', '5o', '6e'], ['Qp', '7c', 'Ko']], score: [3, 10]);
+            $move = (new Bot(new Randomizer(new Mt19937($seed)), samples: 30))->decide($game, 0, BotLevel::Dificil, $style);
+            $this->assertNotSame('truco', $move['action']);
+        }
+    }
+
+    #[Test]
+    public function o_estilo_nao_muda_o_que_o_bot_ve(): void
+    {
+        // Mesma vista, mesma semente: o estilo só muda a decisão, nunca a informação.
+        $mine = ['3o', 'Ke', '5c'];
+        $a = $this->game([$mine, ['4o', '4e', '5o'], ['Qp', '2c', '6e'], ['7e', '7c', 'Ko']]);
+        $b = $this->game([$mine, ['Qc', 'Qe', 'Ap'], ['4c', '4p', '5e'], ['6o', '6c', '2o']]);
+
+        foreach (BotStyle::cases() as $style) {
+            $this->assertSame(
+                $this->bot(42)->decide($a, 0, BotLevel::Dificil, $style),
+                $this->bot(42)->decide($b, 0, BotLevel::Dificil, $style),
+                $style->label(),
+            );
         }
     }
 }

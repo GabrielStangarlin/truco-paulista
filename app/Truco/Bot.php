@@ -18,6 +18,9 @@ use Random\Randomizer;
  * - Difícil: faz contas. Imagina muitas distribuições possíveis das cartas
  *   que não vê (HandSimulator) e escolhe a carta e a resposta ao truco com
  *   melhor hipótese, tendo em conta o placar. Faz bluff com conta e medida.
+ *
+ * Além do nível, cada bot tem um estilo (BotStyle): blefador, conservador,
+ * analista, etc. O estilo mexe nos limiares para pedir, aceitar e blefar.
  */
 final class Bot
 {
@@ -38,7 +41,7 @@ final class Bot
      *
      * @return array{action:string, card?:string}|null
      */
-    public function decide(TrucoGame $game, int $seat, BotLevel $level = BotLevel::Medio): ?array
+    public function decide(TrucoGame $game, int $seat, BotLevel $level = BotLevel::Medio, BotStyle $style = BotStyle::Equilibrado): ?array
     {
         if ($game->availableActions($seat) === []) {
             return null;
@@ -47,9 +50,9 @@ final class Bot
         $view = BotView::fromGame($game, $seat);
 
         return match ($level) {
-            BotLevel::Facil => $this->easy($view),
-            BotLevel::Medio => $this->medium($view),
-            BotLevel::Dificil => $this->hard($view),
+            BotLevel::Facil => $this->easy($view, $style),
+            BotLevel::Medio => $this->medium($view, $style),
+            BotLevel::Dificil => $this->hard($view, $style),
         };
     }
 
@@ -69,40 +72,41 @@ final class Bot
         return $total / count($cards);
     }
 
-    private function chance(int $percent): bool
+    private function chance(int|float $percent): bool
     {
-        return $this->random->getInt(1, 100) <= $percent;
+        return $this->random->getInt(1, 100) <= round($percent);
     }
 
     // ------------------------------------------------------------------
     // Fácil
     // ------------------------------------------------------------------
 
-    private function easy(BotView $v): array
+    private function easy(BotView $v, BotStyle $s): array
     {
         $power = $this->handPower($v->myCards, $v->manilha);
+        $jitter = $s->jitter($this->random);
 
         if ($v->can('eleven_play')) {
-            return ['action' => $power >= 0.5 ? 'eleven_play' : 'eleven_run'];
+            return ['action' => $power >= 0.5 + $s->elevenShift() + $jitter ? 'eleven_play' : 'eleven_run'];
         }
 
         if ($v->can('accept')) {
             $confidence = $power + 0.15 * $v->roundsBalance();
-            if ($v->can('raise') && $confidence >= 0.85 && $this->chance(25)) {
+            if ($v->can('raise') && $confidence >= 0.85 + $s->raiseShift() + $jitter && $this->chance(25)) {
                 return ['action' => 'raise'];
             }
 
-            return ['action' => $confidence >= 0.3 ? 'accept' : 'run'];
+            return ['action' => $confidence >= 0.3 + $s->acceptShift() + $jitter ? 'accept' : 'run'];
         }
 
-        if ($v->can('truco') && ($this->chance(3) || ($power >= 0.62 && $this->chance(50)))) {
+        if ($v->can('truco') && ($this->chance(3 * $s->bluff()) || ($power >= 0.62 + $s->trucoShift() + $jitter && $this->chance(50)))) {
             return ['action' => 'truco'];
         }
 
         $cards = $this->sortedCards($v);
 
         // De vez em quando joga uma carta qualquer.
-        if ($this->chance(25)) {
+        if ($this->chance(25 * $s->careless())) {
             return ['action' => 'play', 'card' => $cards[$this->random->getInt(0, count($cards) - 1)]];
         }
 
@@ -121,19 +125,20 @@ final class Bot
     // Médio
     // ------------------------------------------------------------------
 
-    private function medium(BotView $v): array
+    private function medium(BotView $v, BotStyle $s): array
     {
         $power = $this->handPower($v->myCards, $v->manilha);
         $confidence = $power + 0.2 * $v->roundsBalance();
+        $jitter = $s->jitter($this->random);
 
         if ($v->can('eleven_play')) {
             $teamPower = max($power, $this->handPower($v->partnerCards ?? [], $v->manilha));
 
-            return ['action' => $teamPower >= 0.55 ? 'eleven_play' : 'eleven_run'];
+            return ['action' => $teamPower >= 0.55 + $s->elevenShift() + $jitter ? 'eleven_play' : 'eleven_run'];
         }
 
         if ($v->can('accept')) {
-            $raise = $v->can('raise') && $confidence >= 0.8 && $this->chance(40);
+            $raise = $v->can('raise') && $confidence >= 0.8 + $s->raiseShift() + $jitter && $this->chance(40);
             if ($raise) {
                 return ['action' => 'raise'];
             }
@@ -142,14 +147,14 @@ final class Bot
                 return ['action' => 'accept'];
             }
             // Quanto mais alto o pedido, mais confiança é precisa.
-            $needed = 0.45 + ($v->pending['to'] - 3) * 0.02;
+            $needed = 0.45 + ($v->pending['to'] - 3) * 0.02 + $s->acceptShift() + $jitter;
 
             return ['action' => $confidence >= $needed ? 'accept' : 'run'];
         }
 
         if ($v->can('truco')) {
             $risky = $v->theirScore() + $this->nextValue($v->value) >= TrucoGame::TARGET;
-            if ((! $risky && $this->chance(6)) || ($confidence >= 0.72 && $this->chance(60))) {
+            if ((! $risky && $this->chance(6 * $s->bluff())) || ($confidence >= 0.72 + $s->trucoShift() + $jitter && $this->chance(60))) {
                 return ['action' => 'truco'];
             }
         }
@@ -196,21 +201,22 @@ final class Bot
     // Difícil
     // ------------------------------------------------------------------
 
-    private function hard(BotView $v): array
+    private function hard(BotView $v, BotStyle $s): array
     {
         $deals = $this->simulator->sampleDeals($v, $this->samples);
+        $jitter = $s->jitter($this->random);
 
         if ($v->can('eleven_play')) {
-            return ['action' => $this->hardEleven($v, $deals)];
+            return ['action' => $this->hardEleven($v, $deals, $s->elevenShift() + $jitter)];
         }
 
         if ($v->can('accept')) {
-            return ['action' => $this->hardAnswer($v, $deals)];
+            return ['action' => $this->hardAnswer($v, $deals, $s, $jitter)];
         }
 
         [$move, $chance] = $this->hardCard($v, $deals);
 
-        if ($v->can('truco') && $this->hardAsksTruco($v, $chance)) {
+        if ($v->can('truco') && $this->hardAsksTruco($v, $chance, $s, $jitter)) {
             return ['action' => 'truco'];
         }
 
@@ -222,16 +228,16 @@ final class Bot
      * Perder custa 3 pontos e correr custa 1; se os adversários já têm 9 ou
      * mais, perder a mão é perder a partida, por isso exige mais.
      */
-    private function hardEleven(BotView $v, array $deals): string
+    private function hardEleven(BotView $v, array $deals, float $shift = 0.0): string
     {
         $chance = $this->simulator->winRate($v, $deals);
-        $needed = $v->theirScore() + 3 >= TrucoGame::TARGET ? 0.5 : 0.37;
+        $needed = ($v->theirScore() + 3 >= TrucoGame::TARGET ? 0.5 : 0.37) + $shift;
 
         return $chance >= $needed ? 'eleven_play' : 'eleven_run';
     }
 
     /** Resposta a truco, seis, nove ou doze. */
-    private function hardAnswer(BotView $v, array $deals): string
+    private function hardAnswer(BotView $v, array $deals, BotStyle $s, float $jitter = 0.0): string
     {
         $current = $v->value;
         $asked = $v->pending['to'];
@@ -244,15 +250,15 @@ final class Bot
 
         // Correr daria a partida aos adversários: aceita sempre (e aumenta se tiver jogo).
         if ($v->theirScore() + $current >= TrucoGame::TARGET) {
-            return $canRaise && $chance >= 0.65 ? 'raise' : 'accept';
+            return $canRaise && $chance >= 0.65 + $s->raiseShift() ? 'raise' : 'accept';
         }
 
-        if ($canRaise && $chance >= 0.72) {
+        if ($canRaise && $chance >= 0.72 + $s->raiseShift() + $jitter) {
             return 'raise';
         }
 
         // Aceitar compensa quando ganhar "asked" vezes p vale mais que perder "current".
-        $needed = (1 - $current / $asked) / 2 + 0.08;
+        $needed = (1 - $current / $asked) / 2 + 0.08 + $s->acceptShift() + $jitter;
         if ($v->theirScore() + $asked >= TrucoGame::TARGET) {
             $needed = max($needed, 0.5); // perder a mão é perder a partida
         }
@@ -305,14 +311,16 @@ final class Bot
      * arrisca; com jogo fraco faz bluff de vez em quando, mas nunca quando
      * perder daria a partida aos adversários.
      */
-    private function hardAsksTruco(BotView $v, float $chance): bool
+    private function hardAsksTruco(BotView $v, float $chance, BotStyle $s = BotStyle::Equilibrado, float $jitter = 0.0): bool
     {
         $next = $this->nextValue($v->value);
         $risky = $v->theirScore() + $next >= TrucoGame::TARGET;
+        $shift = $s->trucoShift() + $jitter;
 
-        if ($chance >= ($risky ? 0.72 : 0.62)) {
+        // Quando perder dá a partida, todos os estilos pedem só com jogo a sério.
+        if ($chance >= ($risky ? 0.72 : 0.62 + $shift)) {
             // Mão muito forte logo de início: às vezes espera para os adversários pedirem.
-            if ($chance >= 0.9 && $v->rounds === [] && $this->chance(30)) {
+            if ($chance >= 0.9 && $v->rounds === [] && $this->chance($s->sandbag())) {
                 return false;
             }
 
@@ -323,14 +331,14 @@ final class Bot
             return false;
         }
 
-        if ($chance >= 0.48 && $v->roundsBalance() > 0) {
+        if ($chance >= 0.48 + $shift && $v->roundsBalance() > 0) {
             return $this->chance(35);
         }
 
         // Bluff: mais provável quando já se ganhou uma vaza ou já não restam manilhas escondidas.
         $bluff = $v->roundsBalance() > 0 || $v->unseenManilhas() === 0 ? 14 : 7;
 
-        return $chance < 0.4 && $this->chance($bluff);
+        return $chance < 0.4 && $this->chance($bluff * $s->bluff());
     }
 
     // ------------------------------------------------------------------

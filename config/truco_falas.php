@@ -6,8 +6,15 @@
 |--------------------------------------------------------------------------
 |
 | Frases pré-definidas (sem IA) que os bots dizem no balão da mesa quando
-| acontece algo no jogo. Cada bot tem uma personalidade com o seu nome e o
-| seu jeito de falar. Para acrescentar falas basta juntar linhas às listas.
+| acontece algo no jogo. Cada bot tem uma personalidade com o seu jeito de
+| falar e de jogar. Para acrescentar falas basta juntar linhas às listas.
+|
+| Cada personalidade tem:
+|   name    nome principal (salas antigas e testes)
+|   names   nomes sorteados para o bot na mesa (todos começam por "Bot ")
+|   label   alcunha, só para leitura
+|   style   estilo de jogo (App\Truco\BotStyle): blefador, conservador,
+|           analista, destemido, imprevisivel ou equilibrado
 |
 | Marcadores que podem aparecer nas frases:
 |   {pedido}  o pedido em maiúsculas: TRUCO, SEIS, NOVE ou DOZE
@@ -35,6 +42,8 @@ return [
     'provocador' => [
         'name' => 'Bot Zé',
         'label' => 'o Provocador',
+        'style' => 'blefador',
+        'names' => ['Bot Zé', 'Bot Chicão', 'Bot Bira', 'Bot Neno'],
         'lines' => [
             'pede' => [
                 '{pedido}, marreco!',
@@ -107,6 +116,8 @@ return [
     'caipira' => [
         'name' => 'Bot Tonho',
         'label' => 'o Caipira',
+        'style' => 'imprevisivel',
+        'names' => ['Bot Tonho', 'Bot Bastião', 'Bot Jeca', 'Bot Quim'],
         'lines' => [
             'pede' => [
                 'Ô loco, meu! {pedido}, cumpádi!',
@@ -172,6 +183,8 @@ return [
     'debochada' => [
         'name' => 'Bot Dita',
         'label' => 'a Debochada',
+        'style' => 'destemido',
+        'names' => ['Bot Dita', 'Bot Cida', 'Bot Nena', 'Bot Rosinha'],
         'lines' => [
             'pede' => [
                 '{pedido}, amores. Respira fundo.',
@@ -239,6 +252,8 @@ return [
     'calculista' => [
         'name' => 'Bot Lia',
         'label' => 'a Calculista',
+        'style' => 'analista',
+        'names' => ['Bot Lia', 'Bot Helô', 'Bot Marta', 'Bot Bia'],
         'lines' => [
             'pede' => [
                 '{pedido}. As contas estão a meu favor.',
@@ -304,6 +319,8 @@ return [
     'reclamao' => [
         'name' => 'Bot Juca',
         'label' => 'o Reclamão',
+        'style' => 'conservador',
+        'names' => ['Bot Juca', 'Bot Lauro', 'Bot Nestor', 'Bot Zeca'],
         'lines' => [
             'pede' => [
                 'Finalmente uma mão boa! {pedido}!',
@@ -359,6 +376,71 @@ return [
             'partida_perdida' => [
                 'Eu sabia. Eu sempre sei.',
                 'Perdi de novo... vou pedir música no rádio.',
+            ],
+        ],
+    ],
+
+    // Gente boa, joga certinho e elogia toda a gente.
+    'boa_praca' => [
+        'name' => 'Bot Beto',
+        'label' => 'o Boa-Praça',
+        'style' => 'equilibrado',
+        'names' => ['Bot Beto', 'Bot Tião', 'Bot Nando', 'Bot Ciço'],
+        'lines' => [
+            'pede' => [
+                '{pedido}! Na boa, pessoal.',
+                'Vou de {pedido}, sem ofensa!',
+                '{pedido}! Vamos ver quem tem jogo.',
+            ],
+            'pediram' => [
+                'Opa, {alvo}! Gostei da coragem.',
+                'Pedido justo, {alvo}. Deixa eu pensar...',
+                'Olha o {alvo} animado! Assim é que é bom.',
+            ],
+            'aceita' => [
+                'Bora! Aceito com gosto.',
+                'Aceito, que truco bom é truco jogado.',
+                'Fechado! Que vença o melhor.',
+            ],
+            'corre' => [
+                'Essa eu passo, fica pra próxima.',
+                'Tá bom, essa é tua.',
+                'Corro, mas sem ressentimento!',
+            ],
+            'correram' => [
+                'Valeu, {alvo}! Ponto suado.',
+                'Decisão sensata, {alvo}.',
+                'Obrigado pelo ponto, {alvo}!',
+            ],
+            'vaza' => [
+                'Essa foi minha!',
+                'Bela vaza, modéstia à parte.',
+                'Opa, deu certo!',
+            ],
+            'mao_ganha' => [
+                'Boa, parceiro! Jogamos bem.',
+                'Mão bonita, essa!',
+            ],
+            'mao_perdida' => [
+                'Bem jogado, pessoal.',
+                'Faz parte. Próxima é nossa!',
+                'Perdemos essa, mas o jogo é longo.',
+            ],
+            'onze_joga' => [
+                'Mão de onze: vamos com calma e jogar.',
+                'Tem jogo pra isso. Vamos!',
+            ],
+            'onze_corre' => [
+                'Melhor não arriscar. Corremos.',
+                'Essa não dá, vamos esperar a próxima.',
+            ],
+            'partida_ganha' => [
+                'Ganhamos! Obrigado pelo jogo, pessoal!',
+                'Partidaça! Bora outra?',
+            ],
+            'partida_perdida' => [
+                'Parabéns, jogaram muito!',
+                'Perdemos, mas foi divertido. Revanche?',
             ],
         ],
     ],

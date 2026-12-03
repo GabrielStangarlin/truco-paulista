@@ -220,6 +220,12 @@ function seatLabel(seat) {
     return (player.bot ? '🤖 ' : '') + player.name;
 }
 
+// Explicação do estilo de jogo do bot (blefador, conservador...), para o "title".
+function styleTitle(seat) {
+    const style = state.value.seats[seat]?.style;
+    return style ? `${style.label}: ${style.hint}` : undefined;
+}
+
 function teamLabel(team) {
     return team === myTeam.value ? 'Nós' : 'Eles';
 }
@@ -497,6 +503,7 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                 >
                     <p class="text-xs uppercase tracking-wide text-emerald-200/70">Lugar {{ i + 1 }} · Equipa {{ i % 2 === 0 ? 'A' : 'B' }}</p>
                     <p class="mt-1 font-bold">{{ seat?.name ?? '—' }} <span v-if="i === mySeat" class="text-amber-300">(tu)</span></p>
+                    <p v-if="seat?.style" class="text-xs italic text-emerald-100/70" :title="seat.style.hint">{{ seat.style.label }}</p>
                     <button v-if="!seat" class="mt-2 text-xs text-amber-300 underline" @click="moveTo(i)">Sentar aqui</button>
                 </div>
             </div>
@@ -577,8 +584,17 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                                 'max-w-20 truncate rounded-full px-2 py-0.5 text-[11px] font-semibold sm:max-w-24 sm:text-xs',
                                 game.actingSeats.includes(seatAt(pos)) ? 'bg-amber-400 text-amber-950 animate-pulse' : 'bg-black/30',
                             ]"
+                            :title="styleTitle(seatAt(pos))"
                         >
                             {{ seatLabel(seatAt(pos)) }}
+                        </p>
+                        <!-- Estilo de jogo do bot, discreto; a explicação aparece ao passar o rato. -->
+                        <p
+                            v-if="state.seats[seatAt(pos)]?.style && !state.seats[seatAt(pos)].away"
+                            class="-mt-0.5 text-[10px] italic leading-none text-emerald-100/70"
+                            :title="state.seats[seatAt(pos)].style.hint"
+                        >
+                            {{ state.seats[seatAt(pos)].style.label }}
                         </p>
                         <TransitionGroup
                             tag="div"
