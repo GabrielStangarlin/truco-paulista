@@ -4,23 +4,25 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Botão "Run workflow" no separador Actions, para correr os testes à mão.
+  workflow_dispatch:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, pdo_sqlite, redis
-          coverage: none
+      # Usa o PHP 8.3 e o Composer que já vêm na máquina do GitHub (ubuntu-24.04),
+      # sem ações de terceiros: funciona mesmo que o repositório só permita ações do GitHub.
+      - run: php -v && composer --version
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
+
+      - run: cp .env.example .env
 
       - run: composer install --no-interaction --prefer-dist --no-progress
       - run: npm ci

@@ -18,6 +18,9 @@ function create() {
             <p class="mt-2 text-emerald-200/80">Mesa 2 contra 2 com amigos ou bots. Cria uma sala e partilha o link.</p>
         </div>
 
+        <div v-if="page.props.flash?.success" class="mb-4 rounded-lg bg-emerald-500/20 px-4 py-3 text-sm text-emerald-100">
+            {{ page.props.flash.success }}
+        </div>
         <div v-if="page.props.flash?.error" class="mb-4 rounded-lg bg-red-500/20 px-4 py-3 text-sm text-red-100">
             {{ page.props.flash.error }}
         </div>

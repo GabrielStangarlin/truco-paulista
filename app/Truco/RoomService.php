@@ -55,27 +55,38 @@ class RoomService
     {
         $code = strtoupper($code);
 
-        $room = $this->store()->lock("truco:lock:{$code}", 10)->block(5, function () use ($code, $change) {
+        $result = $this->store()->lock("truco:lock:{$code}", 10)->block(5, function () use ($code, $change) {
             $room = $this->findOrFail($code);
-            $result = $change($room);
-            if ($result === false) {
+            $before = $this->roundKey($room);
+            if ($change($room) === false) {
                 return null; // nada mudou
             }
             $room['version']++;
             $this->persistIfFinished($room);
             $this->save($room);
 
-            return $room;
+            return [$room, $before !== $this->roundKey($room)];
         });
 
-        if ($room !== null) {
-            $this->afterChange($room);
+        if ($result === null) {
+            return $this->findOrFail($code);
         }
 
-        return $room ?? $this->findOrFail($code);
+        [$room, $roundClosed] = $result;
+        $this->afterChange($room, $roundClosed);
+
+        return $room;
     }
 
-    private function afterChange(array $room): void
+    /** Identifica a vaza em curso: muda quando uma vaza fecha ou começa outra mão. */
+    private function roundKey(array $room): ?string
+    {
+        $game = $room['game'];
+
+        return $game === null ? null : $game['handNumber'].'-'.count($game['hand']['rounds']).'-'.$game['status'];
+    }
+
+    private function afterChange(array $room, bool $roundClosed = false): void
     {
         // Se o servidor de tempo real falhar, a jogada continua válida: o erro fica
         // no log e a interface apanha a mudança pela atualização periódica.
@@ -83,7 +94,9 @@ class RoomService
         rescue(fn () => event(new RoomUpdated($room['code'], $room['version'])));
 
         if ($this->botToAct($room) !== null) {
-            BotTurn::dispatch($room['code'], $room['version'])->delay(now()->addSeconds(config('truco.bot_delay')));
+            // Depois de fechar uma vaza o bot espera mais, para todos verem as cartas.
+            $delay = $roundClosed ? config('truco.round_pause') : config('truco.bot_delay');
+            BotTurn::dispatch($room['code'], $room['version'])->delay(now()->addSeconds($delay));
         }
     }
 
@@ -100,7 +113,7 @@ class RoomService
         $room = [
             'code' => $code,
             'hostId' => $playerId,
-            'seats' => [0 => ['id' => $playerId, 'name' => $name, 'bot' => false], 1 => null, 2 => null, 3 => null],
+            'seats' => [0 => $this->human($playerId, $name), 1 => null, 2 => null, 3 => null],
             'game' => null,
             'version' => 1,
             'saved' => false,
@@ -108,6 +121,17 @@ class RoomService
         $this->save($room);
 
         return $room;
+    }
+
+    private function human(string $playerId, string $name): array
+    {
+        return ['id' => $playerId, 'name' => $name, 'bot' => false, 'away' => false];
+    }
+
+    /** Lugar jogado por um bot: lugar de bot ou de um humano que saiu. */
+    public static function botControlled(?array $player): bool
+    {
+        return $player !== null && ($player['bot'] || ! empty($player['away']));
     }
 
     public function seatOf(array $room, string $playerId): ?int
@@ -128,10 +152,19 @@ class RoomService
     public function join(string $code, string $playerId, string $name, ?int $wanted = null): array
     {
         return $this->mutate($code, function (array &$room) use ($playerId, $name, $wanted) {
-            if ($this->seatOf($room, $playerId) !== null) {
-                return false;
+            $mine = $this->seatOf($room, $playerId);
+            if ($mine !== null) {
+                // Já tinha lugar: se tinha saído, volta a ele.
+                if (empty($room['seats'][$mine]['away'])) {
+                    return false;
+                }
+                $room['seats'][$mine]['away'] = false;
+                $room['seats'][$mine]['name'] = $name;
+
+                return;
             }
 
+            // Lugares de quem saiu ficam guardados para essa pessoa voltar.
             $free = array_keys(array_filter(
                 $room['seats'],
                 fn ($p) => $room['game'] === null ? $p === null : ($p === null || $p['bot']),
@@ -142,7 +175,130 @@ class RoomService
             }
 
             $seat = in_array($wanted, $free, true) ? $wanted : $free[0];
-            $room['seats'][$seat] = ['id' => $playerId, 'name' => $name, 'bot' => false];
+            $room['seats'][$seat] = $this->human($playerId, $name);
+        });
+    }
+
+    /**
+     * Sair da mesa. Na sala de espera o lugar fica livre; com a partida a
+     * decorrer um bot passa a jogar no lugar, guardado para a pessoa voltar.
+     */
+    public function leave(string $code, string $playerId): array
+    {
+        return $this->mutate($code, function (array &$room) use ($playerId) {
+            $seat = $this->seatOf($room, $playerId);
+            if ($seat === null) {
+                return false;
+            }
+
+            if ($room['game'] === null) {
+                $room['seats'][$seat] = null;
+                if ($room['hostId'] === $playerId) {
+                    $room['hostId'] = $this->firstHumanId($room) ?? $playerId;
+                }
+
+                return;
+            }
+
+            if (! empty($room['seats'][$seat]['away'])) {
+                return false;
+            }
+            $room['seats'][$seat]['away'] = true;
+        });
+    }
+
+    /** Voltar ao lugar depois de sair (ou de ficar ausente). */
+    public function rejoin(string $code, string $playerId): array
+    {
+        return $this->mutate($code, function (array &$room) use ($playerId) {
+            $seat = $this->seatOf($room, $playerId);
+            if ($seat === null || empty($room['seats'][$seat]['away'])) {
+                return false;
+            }
+            $room['seats'][$seat]['away'] = false;
+        });
+    }
+
+    private function firstHumanId(array $room): ?string
+    {
+        foreach ($room['seats'] as $player) {
+            if ($player !== null && ! $player['bot']) {
+                return $player['id'];
+            }
+        }
+
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Presença: quem fecha a página sem sair fica "ausente" e um bot joga
+    // ------------------------------------------------------------------
+
+    /** Regista que o jogador ainda tem a mesa aberta (cada pedido de estado conta). */
+    public function touch(string $code, string $playerId): void
+    {
+        $this->store()->put($this->seenKey($code, $playerId), now()->getTimestamp(), config('truco.room_ttl'));
+    }
+
+    public function lastSeen(string $code, string $playerId): ?int
+    {
+        return $this->store()->get($this->seenKey($code, $playerId));
+    }
+
+    private function seenKey(string $code, string $playerId): string
+    {
+        return 'truco:seen:'.strtoupper($code).':'.$playerId;
+    }
+
+    /** Lugares de humanos (presentes) que têm de agir agora. */
+    public function humansToAct(array $room): array
+    {
+        if ($room['game'] === null) {
+            return [];
+        }
+
+        $seats = TrucoGame::fromArray($room['game'])->actingSeats();
+
+        return array_values(array_filter($seats, fn ($s) => ! self::botControlled($room['seats'][$s])));
+    }
+
+    /**
+     * Quem tem de jogar e não abre a mesa há algum tempo fica "ausente" e um
+     * bot joga por ele. É verificado sempre que alguém pede o estado da mesa,
+     * por isso só acontece quando há outros jogadores à espera.
+     */
+    public function markAbsent(string $code): void
+    {
+        $room = $this->find($code);
+        if ($room === null) {
+            return;
+        }
+
+        $limit = now()->getTimestamp() - config('truco.away_after');
+        $absent = [];
+        foreach ($this->humansToAct($room) as $seat) {
+            $id = $room['seats'][$seat]['id'];
+            $seen = $this->lastSeen($code, $id);
+            if ($seen === null) {
+                $this->touch($code, $id); // sem registo (ex.: cache limpo): dá-lhe tempo
+            } elseif ($seen < $limit) {
+                $absent[] = $seat;
+            }
+        }
+
+        // Basta alguém da equipa estar presente para decidir (truco, mão de onze).
+        if ($absent === [] || count($absent) < count($this->humansToAct($room))) {
+            return;
+        }
+
+        $version = $room['version'];
+        $this->mutate($code, function (array &$room) use ($version, $absent) {
+            if ($room['version'] !== $version) {
+                return false;
+            }
+            foreach ($absent as $seat) {
+                $room['seats'][$seat]['away'] = true;
+            }
         });
     }
 
@@ -197,6 +353,9 @@ class RoomService
             if ($seat === null || $room['game'] === null) {
                 throw new TrucoException('Não estás sentado nesta mesa.');
             }
+            if (! empty($room['seats'][$seat]['away'])) {
+                throw new TrucoException('Um bot está a jogar por ti. Volta à mesa para jogares.');
+            }
 
             $game = TrucoGame::fromArray($room['game']);
             $game->apply($seat, $action, $card);
@@ -220,7 +379,7 @@ class RoomService
         }
 
         foreach ($seats as $seat) {
-            if (! $room['seats'][$seat]['bot']) {
+            if (! self::botControlled($room['seats'][$seat])) {
                 return null;
             }
         }
@@ -286,7 +445,12 @@ class RoomService
             'version' => $room['version'],
             'isHost' => $playerId !== null && $room['hostId'] === $playerId,
             'mySeat' => $mySeat,
-            'seats' => array_map(fn ($p) => $p === null ? null : ['name' => $p['name'], 'bot' => $p['bot']], $room['seats']),
+            'seats' => array_map(fn ($p) => $p === null ? null : [
+                'name' => $p['name'],
+                'bot' => $p['bot'],
+                'away' => ! empty($p['away']),
+            ], $room['seats']),
+            'away' => $mySeat !== null && ! empty($room['seats'][$mySeat]['away']),
             'game' => null,
         ];
 
@@ -312,22 +476,76 @@ class RoomService
             'value' => $h['value'],
             'turn' => $g['status'] === 'playing' ? $h['turn'] : null,
             'actingSeats' => $game->actingSeats(),
-            'table' => $h['table'],
-            'rounds' => array_map(fn ($r) => ['winnerTeam' => $r['winnerTeam'], 'plays' => $r['plays']], $h['rounds']),
+            'table' => $this->hidePlays($h['table'], $mySeat),
+            'rounds' => array_map(fn ($r) => [
+                'winnerTeam' => $r['winnerTeam'],
+                'plays' => $this->hidePlays($r['plays'], $mySeat),
+            ], $h['rounds']),
+            'lastRound' => $this->lastRound($g, $mySeat),
             'pending' => $h['pending'],
             'eleven' => $h['eleven'],
             'iron' => $h['iron'],
             'cardCounts' => array_map('count', $h['hands']),
             'myCards' => $mySeat === null ? [] : array_values($h['hands'][$mySeat]),
             'partnerCards' => $showPartner ? array_values($h['hands'][$partner]) : null,
-            'actions' => $mySeat === null ? [] : $game->availableActions($mySeat),
+            'actions' => $mySeat === null || $view['away'] ? [] : $game->availableActions($mySeat),
             'nextRaise' => TrucoGame::RAISE_NAMES[$h['pending']['to'] ?? $game->nextValue($h['value'])] ?? null,
             'counterRaise' => $h['pending'] && $h['pending']['to'] < TrucoGame::TARGET
                 ? TrucoGame::RAISE_NAMES[$game->nextValue($h['pending']['to'])]
                 : null,
-            'lastHand' => $g['lastHand'],
+            'lastHand' => $g['lastHand'] === null ? null : [
+                ...$g['lastHand'],
+                'rounds' => array_map(fn ($r) => [...$r, 'plays' => $this->hidePlays($r['plays'], $mySeat)], $g['lastHand']['rounds']),
+                'table' => $this->hidePlays($g['lastHand']['table'], $mySeat),
+            ],
         ];
 
         return $view;
+    }
+
+    /** Cartas cobertas só são vistas por quem as jogou. */
+    private function hidePlays(array $plays, ?int $mySeat): array
+    {
+        return array_map(function ($p) use ($mySeat) {
+            $covered = ! empty($p['covered']);
+
+            return [
+                'seat' => $p['seat'],
+                'card' => $covered && $p['seat'] !== $mySeat ? null : $p['card'],
+                'covered' => $covered,
+            ];
+        }, $plays);
+    }
+
+    /**
+     * A última vaza fechada (desta mão ou, se a mão acabou de mudar, da
+     * anterior), para a interface a mostrar uns segundos antes de limpar.
+     */
+    private function lastRound(array $g, ?int $mySeat): ?array
+    {
+        $rounds = $g['hand']['rounds'];
+        $number = $g['handNumber'];
+
+        if ($rounds === [] || $g['status'] === 'finished') {
+            $last = $g['lastHand'];
+            if ($last === null || $last['rounds'] === [] || $last['table'] !== []) {
+                return null; // a mão acabou a meio de uma vaza (correram)
+            }
+            if ($g['status'] !== 'finished' && $last['number'] !== $number - 1) {
+                return null;
+            }
+            $rounds = $last['rounds'];
+            $number = $last['number'];
+        }
+
+        $index = count($rounds) - 1;
+        $round = $rounds[$index];
+
+        return [
+            'id' => $number.'-'.$index,
+            'winnerTeam' => $round['winnerTeam'],
+            'winnerSeat' => $round['winnerSeat'] ?? null,
+            'plays' => $this->hidePlays($round['plays'], $mySeat),
+        ];
     }
 }

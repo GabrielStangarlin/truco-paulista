@@ -25,6 +25,9 @@ final class TrucoGame
 
     public const RAISE_NAMES = [3 => 'truco', 6 => 'seis', 9 => 'nove', 12 => 'doze'];
 
+    /** Força de uma carta jogada coberta: perde para qualquer carta aberta. */
+    public const COVERED_STRENGTH = -1;
+
     public string $status = 'playing';
 
     /** @var array{0:int,1:int} */
@@ -177,11 +180,28 @@ final class TrucoGame
         }
 
         $actions = ['play'];
+        if ($this->canCover()) {
+            $actions[] = 'cover';
+        }
         if ($this->canAskRaise($seat)) {
             $actions[] = 'truco';
         }
 
         return $actions;
+    }
+
+    /** Carta coberta (virada para baixo): proibida na primeira vaza. */
+    private function canCover(): bool
+    {
+        return $this->hand['rounds'] !== [];
+    }
+
+    /** Força de uma carta na mesa, tendo em conta se foi jogada coberta. */
+    public static function playStrength(array $play, string $manilha): int
+    {
+        return ! empty($play['covered'])
+            ? self::COVERED_STRENGTH
+            : Card::fromCode($play['card'])->strength($manilha);
     }
 
     private function canAskRaise(int $seat): bool
@@ -211,6 +231,7 @@ final class TrucoGame
 
         match ($action) {
             'play' => $this->play($seat, (string) $card),
+            'cover' => $this->play($seat, (string) $card, covered: true),
             'truco' => $this->askRaise($seat),
             'accept' => $this->accept($seat),
             'run' => $this->run($seat),
@@ -220,7 +241,7 @@ final class TrucoGame
         };
     }
 
-    private function play(int $seat, string $card): void
+    private function play(int $seat, string $card, bool $covered = false): void
     {
         $hand = &$this->hand['hands'][$seat];
         $index = array_search($card, $hand, true);
@@ -231,7 +252,7 @@ final class TrucoGame
         array_splice($hand, $index, 1);
         unset($hand);
 
-        $this->hand['table'][] = ['seat' => $seat, 'card' => $card];
+        $this->hand['table'][] = ['seat' => $seat, 'card' => $card, 'covered' => $covered];
 
         if (count($this->hand['table']) < self::SEATS) {
             $this->hand['turn'] = self::next($seat);
@@ -300,8 +321,8 @@ final class TrucoGame
         $manilha = $this->hand['manilha'];
         $table = $this->hand['table'];
 
-        $best = max(array_map(fn ($p) => Card::fromCode($p['card'])->strength($manilha), $table));
-        $top = array_values(array_filter($table, fn ($p) => Card::fromCode($p['card'])->strength($manilha) === $best));
+        $best = max(array_map(fn ($p) => self::playStrength($p, $manilha), $table));
+        $top = array_values(array_filter($table, fn ($p) => self::playStrength($p, $manilha) === $best));
         $teams = array_unique(array_map(fn ($p) => self::team($p['seat']), $top));
 
         // Empate ("cangou") só acontece quando as duas equipas têm a carta mais alta.
