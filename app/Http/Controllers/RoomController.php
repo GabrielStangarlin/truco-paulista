@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Truco\BotLevel;
 use App\Truco\RoomService;
 use App\Truco\TrucoException;
 use Illuminate\Http\JsonResponse;
@@ -20,11 +21,16 @@ class RoomController extends Controller
         return Inertia::render('Home');
     }
 
-    /** Cria uma sala privada e senta quem a criou no lugar 1. */
+    /** Cria uma sala privada e senta quem a criou no lugar 1. O anfitrião escolhe o nível dos bots. */
     public function store(Request $request): RedirectResponse
     {
         $name = $this->rememberName($request);
-        $room = $this->rooms->create($request->session()->get('player_id'), $name);
+        $level = $request->validate(['bot_level' => ['nullable', Rule::enum(BotLevel::class)]])['bot_level'] ?? null;
+        $room = $this->rooms->create(
+            $request->session()->get('player_id'),
+            $name,
+            $level === null ? BotLevel::Medio : BotLevel::from($level),
+        );
 
         return redirect()->route('rooms.show', $room['code']);
     }

@@ -2,7 +2,13 @@
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 
 const page = usePage();
-const form = useForm({ name: page.props.playerName ?? '' });
+const form = useForm({ name: page.props.playerName ?? '', bot_level: 'medio' });
+
+const levels = [
+    { value: 'facil', label: 'Fácil', hint: 'Para aprender' },
+    { value: 'medio', label: 'Médio', hint: 'Joga com bom senso' },
+    { value: 'dificil', label: 'Difícil', hint: 'Faz contas e blefa' },
+];
 
 function create() {
     form.post('/salas');
@@ -37,6 +43,26 @@ function create() {
                 />
                 <span v-if="form.errors.name" class="mt-1 block text-sm text-red-300">{{ form.errors.name }}</span>
             </label>
+            <fieldset>
+                <legend class="text-sm font-semibold text-emerald-100">Nível dos bots</legend>
+                <div class="mt-1 grid grid-cols-3 gap-2">
+                    <label
+                        v-for="level in levels"
+                        :key="level.value"
+                        :class="[
+                            'cursor-pointer rounded-lg px-2 py-2 text-center ring-1 transition',
+                            form.bot_level === level.value
+                                ? 'bg-amber-400 text-amber-950 ring-amber-300'
+                                : 'bg-emerald-950 text-emerald-100 ring-emerald-700 hover:ring-amber-400',
+                        ]"
+                    >
+                        <input v-model="form.bot_level" type="radio" name="bot_level" :value="level.value" class="sr-only" />
+                        <span class="block text-sm font-bold">{{ level.label }}</span>
+                        <span class="block text-xs opacity-80">{{ level.hint }}</span>
+                    </label>
+                </div>
+                <span v-if="form.errors.bot_level" class="mt-1 block text-sm text-red-300">{{ form.errors.bot_level }}</span>
+            </fieldset>
             <button
                 type="submit"
                 :disabled="form.processing"
