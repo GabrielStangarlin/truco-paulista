@@ -77,7 +77,10 @@ class RoomService
 
     private function afterChange(array $room): void
     {
-        rescue(fn () => broadcast(new RoomUpdated($room['code'], $room['version'])), report: false);
+        // Se o servidor de tempo real falhar, a jogada continua válida: o erro fica
+        // no log e a interface apanha a mudança pela atualização periódica.
+        // (event() envia logo; broadcast() só enviaria depois, fora do rescue.)
+        rescue(fn () => event(new RoomUpdated($room['code'], $room['version'])));
 
         if ($this->botToAct($room) !== null) {
             BotTurn::dispatch($room['code'], $room['version'])->delay(now()->addSeconds(config('truco.bot_delay')));

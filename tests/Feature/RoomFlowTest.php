@@ -167,4 +167,27 @@ class RoomFlowTest extends TestCase
         $this->assertSame('Maria', $room['seats'][1]['name']);
         $this->assertFalse($room['seats'][1]['bot']);
     }
+
+    #[Test]
+    public function se_o_servidor_de_tempo_real_falhar_a_jogada_continua_a_funcionar(): void
+    {
+        config([
+            'broadcasting.default' => 'reverb',
+            'broadcasting.connections.reverb.key' => 'k',
+            'broadcasting.connections.reverb.secret' => 's',
+            'broadcasting.connections.reverb.app_id' => 'outra-app',
+            'broadcasting.connections.reverb.options.host' => '127.0.0.1',
+            'broadcasting.connections.reverb.options.port' => 1,
+            'broadcasting.connections.reverb.options.scheme' => 'http',
+        ]);
+
+        $code = $this->createRoom();
+
+        $this->withSession(['player_id' => 'host'])->post("/s/{$code}/lugar", ['seat' => 2])
+            ->assertRedirect("/s/{$code}");
+        $this->withSession(['player_id' => 'host'])->post("/s/{$code}/lugar", ['seat' => 1])
+            ->assertRedirect("/s/{$code}");
+
+        $this->assertSame('Gabriel', app(RoomService::class)->find($code)['seats'][1]['name']);
+    }
 }
