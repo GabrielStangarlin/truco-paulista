@@ -228,6 +228,80 @@ class TrucoGameTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // Carta coberta
+    // ------------------------------------------------------------------
+
+    #[Test]
+    public function nao_se_pode_jogar_carta_coberta_na_primeira_vaza(): void
+    {
+        $game = $this->game($this->simpleHands());
+
+        $this->assertNotContains('cover', $game->availableActions(0));
+        $this->expectException(TrucoException::class);
+        $game->apply(0, 'cover', '3o');
+    }
+
+    #[Test]
+    public function da_segunda_vaza_em_diante_pode_jogar_coberta(): void
+    {
+        $game = $this->game($this->simpleHands());
+        $this->round($game, [[0, '3o'], [1, '4o'], [2, '5e'], [3, '7e']]);
+
+        $this->assertContains('cover', $game->availableActions(0));
+        $game->apply(0, 'cover', '2o');
+
+        $this->assertSame(['seat' => 0, 'card' => '2o', 'covered' => true], $game->hand['table'][0]);
+        $this->assertNotContains('2o', $game->hand['hands'][0]);
+        $this->assertSame(1, $game->hand['turn']);
+    }
+
+    #[Test]
+    public function carta_coberta_perde_para_qualquer_carta_mesmo_sendo_manilha(): void
+    {
+        $game = $this->game([
+            ['3o', 'Qp', '4c'],  // Qp é o zap (vira 7, manilha Q)
+            ['2o', '4o', '5c'],
+            ['5o', '6o', '6c'],
+            ['5e', '6e', '7c'],
+        ]);
+
+        $this->round($game, [[0, '3o'], [1, '2o'], [2, '5o'], [3, '5e']]);
+        $game->apply(0, 'cover', 'Qp');
+        $this->round($game, [[1, '4o'], [2, '6o'], [3, '7c']]);
+
+        $round = $game->hand['rounds'][1];
+        $this->assertSame(1, $round['winnerTeam']);
+        $this->assertSame(3, $round['winnerSeat']);
+    }
+
+    #[Test]
+    public function a_carta_coberta_sobrevive_a_serializacao(): void
+    {
+        $game = $this->game($this->simpleHands());
+        $this->round($game, [[0, '3o'], [1, '4o'], [2, '5e'], [3, '7e']]);
+        $game->apply(0, 'cover', '2o');
+
+        $copy = TrucoGame::fromArray(json_decode(json_encode($game->toArray()), true));
+
+        $this->assertTrue($copy->hand['table'][0]['covered']);
+    }
+
+    #[Test]
+    public function o_bot_joga_coberta_quando_ja_nao_ganha_a_vaza(): void
+    {
+        $game = $this->game($this->simpleHands());
+        $this->round($game, [[0, '3o'], [1, '4o'], [2, '5e'], [3, '7e']]);
+        $game->apply(0, 'play', '3e');
+
+        $move = (new Bot(new Randomizer(new Mt19937(3))))->decide($game, 1);
+
+        if ($move['action'] !== 'truco') {
+            $this->assertSame(['action' => 'cover', 'card' => '4e'], $move);
+        }
+        $game->apply(1, $move['action'], $move['card'] ?? null);
+    }
+
+    // ------------------------------------------------------------------
     // Truco, seis, nove e doze
     // ------------------------------------------------------------------
 

@@ -46,7 +46,7 @@ final class Bot
             return ['action' => 'truco'];
         }
 
-        return ['action' => 'play', 'card' => $this->chooseCard($game, $seat)];
+        return $this->chooseCard($game, $seat, in_array('cover', $actions, true));
     }
 
     /** Força média das cartas na mão, de 0 (só 4) a 1 (só manilhas). */
@@ -107,7 +107,13 @@ final class Bot
         return $confidence >= 0.75 && $this->random->getInt(1, 100) <= 60;
     }
 
-    private function chooseCard(TrucoGame $game, int $seat): string
+    /**
+     * Escolhe a carta. Quando já não dá para ganhar a vaza, joga a mais
+     * fraca coberta (se puder) para não mostrar o jogo aos adversários.
+     *
+     * @return array{action:string, card:string}
+     */
+    private function chooseCard(TrucoGame $game, int $seat, bool $canCover): array
     {
         $manilha = $game->hand['manilha'];
         $cards = $game->hand['hands'][$seat];
@@ -119,12 +125,14 @@ final class Bot
 
         if ($table === []) {
             // A abrir a vaza: na primeira, puxa com força média; depois joga a mais forte para fechar.
-            return $game->hand['rounds'] === [] ? $cards[intdiv(count($cards), 2)] : $strongest;
+            $card = $game->hand['rounds'] === [] ? $cards[intdiv(count($cards), 2)] : $strongest;
+
+            return ['action' => 'play', 'card' => $card];
         }
 
         $best = null;
         foreach ($table as $play) {
-            $s = Card::fromCode($play['card'])->strength($manilha);
+            $s = TrucoGame::playStrength($play, $manilha);
             if ($best === null || $s > $best['strength']) {
                 $best = ['strength' => $s, 'seat' => $play['seat']];
             }
@@ -132,15 +140,16 @@ final class Bot
 
         // O parceiro já está a ganhar: guarda as cartas boas.
         if (TrucoGame::team($best['seat']) === TrucoGame::team($seat)) {
-            return $weakest;
+            return ['action' => 'play', 'card' => $weakest];
         }
 
         foreach ($cards as $card) {
             if (Card::fromCode($card)->strength($manilha) > $best['strength']) {
-                return $card; // a carta mais fraca que ainda ganha
+                return ['action' => 'play', 'card' => $card]; // a carta mais fraca que ainda ganha
             }
         }
 
-        return $weakest;
+        // Não ganha: descarta a mais fraca, coberta quando a regra deixa.
+        return ['action' => $canCover ? 'cover' : 'play', 'card' => $weakest];
     }
 }

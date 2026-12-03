@@ -37,6 +37,11 @@ class RoomController extends Controller
             return redirect()->route('home')->with('error', 'Sala não encontrada ou expirada.');
         }
 
+        // Abrir o link outra vez é voltar à mesa: o jogador retoma o seu lugar.
+        $playerId = $request->session()->get('player_id');
+        $this->rooms->touch($room['code'], $playerId);
+        $room = $this->rooms->rejoin($room['code'], $playerId);
+
         return Inertia::render('Room', [
             'initialState' => $this->rooms->view($room, $request->session()->get('player_id')),
         ]);
@@ -59,6 +64,37 @@ class RoomController extends Controller
         return $this->attempt(fn () => $this->rooms->moveSeat($code, $request->session()->get('player_id'), $data['seat']), $code);
     }
 
+    /** Sair da mesa: um bot fica no lugar até o jogador voltar. */
+    public function leave(Request $request, string $code): RedirectResponse
+    {
+        try {
+            $room = $this->rooms->leave($code, $request->session()->get('player_id'));
+        } catch (TrucoException $e) {
+            return redirect()->route('home')->with('error', $e->getMessage());
+        }
+
+        $message = $room['game'] === null
+            ? 'Saíste da sala.'
+            : 'Saíste da mesa. Um bot ficou no teu lugar: abre o link da sala para voltares.';
+
+        return redirect()->route('home')->with('success', $message);
+    }
+
+    /** Voltar ao lugar quando um bot estava a jogar por mim. */
+    public function rejoin(Request $request, string $code): JsonResponse
+    {
+        $playerId = $request->session()->get('player_id');
+
+        try {
+            $this->rooms->touch($code, $playerId);
+            $room = $this->rooms->rejoin($code, $playerId);
+        } catch (TrucoException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($this->rooms->view($room, $playerId));
+    }
+
     public function start(Request $request, string $code): RedirectResponse
     {
         return $this->attempt(fn () => $this->rooms->start($code, $request->session()->get('player_id')), $code);
@@ -70,17 +106,22 @@ class RoomController extends Controller
         $room = $this->rooms->find($code);
         abort_if($room === null, 404);
 
-        return response()->json($this->rooms->view($room, $request->session()->get('player_id')));
+        $playerId = $request->session()->get('player_id');
+        $this->rooms->touch($room['code'], $playerId);
+        $this->rooms->markAbsent($room['code']);
+
+        return response()->json($this->rooms->view($this->rooms->findOrFail($code), $playerId));
     }
 
     public function action(Request $request, string $code): JsonResponse
     {
         $data = $request->validate([
-            'action' => ['required', Rule::in(['play', 'truco', 'accept', 'run', 'raise', 'eleven_play', 'eleven_run'])],
+            'action' => ['required', Rule::in(['play', 'cover', 'truco', 'accept', 'run', 'raise', 'eleven_play', 'eleven_run'])],
             'card' => ['nullable', 'string', 'max:3'],
         ]);
 
         $playerId = $request->session()->get('player_id');
+        $this->rooms->touch($code, $playerId);
 
         try {
             $room = $this->rooms->act($code, $playerId, $data['action'], $data['card'] ?? null);
