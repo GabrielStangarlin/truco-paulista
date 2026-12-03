@@ -1,0 +1,64 @@
+# Truco Paulista
+
+Truco paulista no navegador, em tempo real, para 4 jogadores (2 contra 2). Joga com amigos numa sala privada por link; os lugares vazios ficam com bots.
+
+## Stack
+
+| Camada | Escolha |
+|---|---|
+| Backend e regras | Laravel 13 (PHP 8.3) |
+| Tempo real | Laravel Reverb (WebSockets) |
+| Interface | Vue 3 + Inertia + Tailwind 4 |
+| Mesas ativas | Cache do Laravel (Redis em produção) |
+| Histórico de partidas | Base de dados (`truco_matches`) |
+| Bots | Jobs em fila (`BotTurn`) |
+
+## Como correr localmente
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+php artisan migrate
+npm install && npm run build
+
+# arranca o site, o Reverb e a fila dos bots num só terminal
+composer run dev
+```
+
+Abre http://localhost:8000, cria uma sala e partilha o link.
+
+## Testes
+
+```bash
+php artisan test
+```
+
+Os testes cobrem as regras (vazas, empates, truco/seis/nove/doze, correr, mão de onze, mão de ferro, fim aos 12 pontos), 30 partidas completas só com bots e o fluxo das salas por HTTP.
+
+## Como está organizado
+
+- `app/Truco/Card.php`: baralho de 40 cartas, vira, manilha e força das cartas.
+- `app/Truco/TrucoGame.php`: motor de regras. O servidor decide tudo; o estado é um array simples, fácil de guardar no Redis.
+- `app/Truco/Bot.php`: bot que joga só com o que um jogador veria.
+- `app/Truco/RoomService.php`: salas, lugares, bloqueio contra jogadas simultâneas, vista de cada jogador e agendamento dos bots.
+- `app/Events/RoomUpdated.php`: aviso em tempo real. Leva só a versão da mesa; cada jogador vai buscar a sua vista por HTTP, por isso as cartas nunca passam num canal público.
+- `resources/js/pages/Room.vue`: sala de espera e mesa.
+
+## Regras implementadas
+
+- Baralho sem 8, 9 e 10. Ordem: 4 5 6 7 Q J K A 2 3.
+- Manilha é a carta seguinte à vira. Naipes das manilhas: ouros < espadas < copas < paus (zap).
+- Mão à melhor de 3 vazas. Empates: empate na 1.ª decide a 2.ª; empate na 2.ª ou 3.ª dá a mão a quem fez a 1.ª; três empates, ninguém pontua.
+- Truco (3), seis (6), nove (9), doze (12). Só se pede na própria vez; a mesma equipa não aumenta duas vezes seguidas; quem corre dá à outra equipa o valor anterior.
+- Mão de onze: a equipa com 11 vê as cartas do parceiro e decide jogar (vale 3) ou correr (adversário ganha 1). Sem truco.
+- Mão de ferro (11 a 11): vale 1 e sem truco.
+- Partida até 12 pontos.
+
+## Próximos passos sugeridos
+
+- Jogar carta "coberta" (virada para baixo) na 2.ª e 3.ª vaza, e cartas às escuras na mão de ferro.
+- Mostrar a última vaza por uns segundos antes de dar a mão seguinte.
+- Reconexão e saída de jogadores (bot assume o lugar).
+- Níveis de dificuldade dos bots, chat e emojis na mesa, ranking.
