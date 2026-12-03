@@ -23,10 +23,8 @@ touch database/database.sqlite
 php artisan migrate
 npm install && npm run build
 
-# em 3 terminais
-php artisan serve
-php artisan reverb:start
-php artisan queue:work
+# arranca o site, o Reverb e a fila dos bots num só terminal
+composer run dev
 ```
 
 Abre http://localhost:8000, cria uma sala e partilha o link.
