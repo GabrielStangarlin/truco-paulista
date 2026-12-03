@@ -84,18 +84,15 @@ class BotTalkFlowTest extends TestCase
     }
 
     #[Test]
-    public function a_mesa_mostra_o_estilo_de_jogo_de_cada_bot_sem_mostrar_cartas(): void
+    public function a_mesa_nao_mostra_o_estilo_de_jogo_dos_bots(): void
     {
         $code = $this->tableWithBots();
-        $seats = $this->rooms()->find($code)['seats'];
 
         $view = $this->withSession(['player_id' => 'p0'])->getJson("/s/{$code}/estado")->json('seats');
 
-        $this->assertNull($view[0]['style'], 'Humanos não têm estilo');
-        foreach ([1, 2, 3] as $seat) {
-            $style = BotStyle::from(config("truco_falas.{$seats[$seat]['persona']}.style"));
-            $this->assertSame(['value' => $style->value, 'label' => $style->label(), 'hint' => $style->hint()], $view[$seat]['style']);
-            $this->assertSame(['name', 'bot', 'userId', 'away', 'style'], array_keys($view[$seat]));
+        // O estilo (blefador, conservador...) fica escondido: os jogadores têm de o descobrir a jogar.
+        foreach ([0, 1, 2, 3] as $seat) {
+            $this->assertSame(['name', 'bot', 'userId', 'away'], array_keys($view[$seat]));
         }
     }
 

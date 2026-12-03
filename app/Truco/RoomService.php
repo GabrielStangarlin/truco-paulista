@@ -533,12 +533,6 @@ class RoomService
     // O que cada jogador vê
     // ------------------------------------------------------------------
 
-    /** @return array{value:string, label:string, hint:string} */
-    private function styleView(BotStyle $style): array
-    {
-        return ['value' => $style->value, 'label' => $style->label(), 'hint' => $style->hint()];
-    }
-
     /**
      * Vista da mesa para um jogador: só as próprias cartas (e as do parceiro
      * na mão de onze). As cartas dos outros aparecem apenas como quantidade.
@@ -558,7 +552,6 @@ class RoomService
                 'bot' => $p['bot'],
                 'userId' => $p['bot'] ? null : RankingService::userIdOf($p['id']),
                 'away' => ! empty($p['away']),
-                'style' => $p['bot'] ? $this->styleView($this->botStyle($p)) : null,
             ], $room['seats']),
             'away' => $mySeat !== null && ! empty($room['seats'][$mySeat]['away']),
             'game' => null,
