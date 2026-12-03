@@ -5,7 +5,7 @@ namespace App\Truco;
 use App\Events\ChatMessageSent;
 use App\Events\RoomUpdated;
 use App\Jobs\BotTurn;
-use App\Models\TrucoMatch;
+use App\Ranking\RankingService;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -24,6 +24,7 @@ class RoomService
     public function __construct(
         private readonly Bot $bot = new Bot,
         private readonly BotTalk $talk = new BotTalk,
+        private readonly ?RankingService $ranking = null,
     ) {}
 
     private function store(): Repository
@@ -373,6 +374,11 @@ class RoomService
             $dealer = (new Randomizer)->getInt(0, TrucoGame::SEATS - 1);
             $room['game'] = TrucoGame::start($seed, $dealer)->toArray();
             $room['saved'] = false;
+
+            // Para o ranking: quem estava sentado no início e quantos trucos cada lugar pediu.
+            $room['startSeats'] = array_map(fn ($p) => $p['id'], $room['seats']);
+            $room['trucos'] = array_fill(0, TrucoGame::SEATS, 0);
+            $room['ratingChanges'] = null;
         });
     }
 
@@ -395,6 +401,7 @@ class RoomService
             $game = TrucoGame::fromArray($before);
             $game->apply($seat, $action, $card);
             $room['game'] = $game->toArray();
+            $this->countTruco($room, $seat, $action);
             $this->queueTalk($room, $before, $seat, $action);
         });
     }
@@ -445,6 +452,7 @@ class RoomService
             $before = $room['game'];
             $game->apply($seat, $move['action'], $move['card'] ?? null);
             $room['game'] = $game->toArray();
+            $this->countTruco($room, $seat, $move['action']);
             $this->queueTalk($room, $before, $seat, $move['action']);
         });
     }
@@ -502,20 +510,22 @@ class RoomService
         }
     }
 
+    /** Conta os pedidos de truco (e de seis, nove, doze) de cada lugar, para as estatísticas. */
+    private function countTruco(array &$room, int $seat, string $action): void
+    {
+        if (in_array($action, ['truco', 'raise'], true)) {
+            $room['trucos'][$seat] = ($room['trucos'][$seat] ?? 0) + 1;
+        }
+    }
+
+    /** Partida terminada: guarda o histórico e atualiza o ranking das contas sentadas. */
     private function persistIfFinished(array &$room): void
     {
         if ($room['game'] === null || $room['game']['status'] !== 'finished' || $room['saved']) {
             return;
         }
 
-        TrucoMatch::create([
-            'room_code' => $room['code'],
-            'players' => $room['seats'],
-            'score_team_a' => $room['game']['score'][0],
-            'score_team_b' => $room['game']['score'][1],
-            'winner_team' => $room['game']['winnerTeam'],
-            'hands_played' => $room['game']['handNumber'],
-        ]);
+        $room['ratingChanges'] = ($this->ranking ?? app(RankingService::class))->record($room);
         $room['saved'] = true;
     }
 
@@ -546,6 +556,7 @@ class RoomService
             'seats' => array_map(fn ($p) => $p === null ? null : [
                 'name' => $p['name'],
                 'bot' => $p['bot'],
+                'userId' => $p['bot'] ? null : RankingService::userIdOf($p['id']),
                 'away' => ! empty($p['away']),
                 'style' => $p['bot'] ? $this->styleView($this->botStyle($p)) : null,
             ], $room['seats']),
@@ -585,6 +596,7 @@ class RoomService
             'eleven' => $h['eleven'],
             'iron' => $h['iron'],
             'cardCounts' => array_map('count', $h['hands']),
+            'ratingChanges' => $g['status'] === 'finished' ? ($room['ratingChanges'] ?? null) : null,
             'myCards' => $mySeat === null ? [] : array_values($h['hands'][$mySeat]),
             'partnerCards' => $showPartner ? array_values($h['hands'][$partner]) : null,
             'actions' => $mySeat === null || $view['away'] ? [] : $game->availableActions($mySeat),

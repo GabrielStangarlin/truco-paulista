@@ -1,7 +1,10 @@
 <script setup>
-import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import AccountBar from '../components/AccountBar.vue';
 
 const page = usePage();
+const user = computed(() => page.props.auth?.user ?? null);
 const form = useForm({ name: page.props.playerName ?? '', bot_level: 'medio' });
 
 const levels = [
@@ -17,8 +20,9 @@ function create() {
 
 <template>
     <Head title="Início" />
-    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-12">
-        <div class="mb-8 text-center">
+    <main class="mx-auto flex min-h-screen max-w-md flex-col px-4 py-4">
+        <AccountBar />
+        <div class="mb-8 mt-10 text-center">
             <p class="text-5xl">🃏</p>
             <h1 class="mt-3 text-4xl font-black tracking-tight text-amber-300">Truco Paulista</h1>
             <p class="mt-2 text-emerald-200/80">Mesa 2 contra 2 com amigos ou bots. Cria uma sala e partilha o link.</p>
@@ -32,7 +36,10 @@ function create() {
         </div>
 
         <form class="space-y-4 rounded-2xl bg-emerald-900/60 p-6 shadow-xl ring-1 ring-emerald-700" @submit.prevent="create">
-            <label class="block">
+            <p v-if="user" class="text-sm text-emerald-100">
+                Vais jogar como <b class="text-amber-300">{{ user.name }}</b>. A partida conta para o ranking.
+            </p>
+            <label v-else class="block">
                 <span class="text-sm font-semibold text-emerald-100">O teu nome</span>
                 <input
                     v-model="form.name"
@@ -42,6 +49,9 @@ function create() {
                     placeholder="Ex.: Gabriel"
                 />
                 <span v-if="form.errors.name" class="mt-1 block text-sm text-red-300">{{ form.errors.name }}</span>
+                <span class="mt-1 block text-xs text-emerald-200/70">
+                    A jogar como convidado. <Link href="/criar-conta" class="text-amber-300 underline">Cria uma conta</Link> para entrar no ranking.
+                </span>
             </label>
             <fieldset>
                 <legend class="text-sm font-semibold text-emerald-100">Nível dos bots</legend>
@@ -76,6 +86,7 @@ function create() {
             <li>• Lugares vazios são ocupados por bots quando a partida começa.</li>
             <li>• Um amigo pode entrar a meio e ficar no lugar de um bot.</li>
             <li>• Jogo até 12 pontos, com truco, seis, nove e doze.</li>
+            <li>• Com conta, cada partida terminada conta para o <Link href="/ranking" class="underline">ranking</Link>.</li>
         </ul>
     </main>
 </template>

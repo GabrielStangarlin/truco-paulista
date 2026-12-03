@@ -53,6 +53,8 @@ Os testes cobrem as regras (vazas, empates, truco/seis/nove/doze, correr, mão d
 - `app/Events/RoomUpdated.php`: aviso em tempo real. Leva só a versão da mesa; cada jogador vai buscar a sua vista por HTTP, por isso as cartas nunca passam num canal público.
 - `app/Truco/ChatService.php` e `app/Events/ChatMessageSent.php`: conversa da mesa (mensagens e reações). Guarda as últimas 30 por sala, à parte da mesa, e limita a 5 mensagens por 10 s por jogador.
 - `resources/js/pages/Room.vue`: sala de espera e mesa (animações das cartas, aviso de vez, grito de truco).
+- `app/Ranking/RankingService.php`: guarda cada partida terminada (`truco_matches` + `match_players`) e atualiza o ranking das contas.
+- `app/Http/Controllers/AuthController.php` e `RankingController.php`: criar conta, entrar/sair, tabela do ranking e perfil de cada jogador.
 - `resources/js/components/TableChat.vue`: painel da conversa, com frases rápidas.
 - `resources/js/composables/useSounds.js`: sons gerados no navegador, com botão para silenciar.
 
@@ -65,6 +67,15 @@ Os testes cobrem as regras (vazas, empates, truco/seis/nove/doze, correr, mão d
 - Mão de onze: a equipa com 11 vê as cartas do parceiro e decide jogar (vale 3) ou correr (adversário ganha 1). Sem truco.
 - Mão de ferro (11 a 11): vale 1 e sem truco.
 - Partida até 12 pontos.
+
+## Contas e ranking
+
+- Jogar como convidado continua possível. Com conta, o nome à mesa é o da conta e o lugar acompanha a conta em qualquer browser.
+- Ranking ELO por equipa. Todos começam com 1000 pontos (mínimo 100).
+- Força de cada lugar: conta = os seus pontos; convidado = 1000; bot fácil 800, médio 1000, difícil 1200. A equipa vale a média dos dois lugares.
+- Peso cheio (K = 32) quando a equipa adversária tem pelo menos uma conta; meio peso (K = 16) contra só bots e convidados.
+- Só conta para o ranking quem estava sentado quando a partida começou. Quem entra a meio fica com a partida no histórico, sem pontos. Quem sai a meio continua responsável pelo resultado.
+- Perfil (`/jogadores/{id}`): pontos, máximo, posição, vitórias/derrotas, trucos pedidos e as últimas 20 partidas.
 
 ## Próximos passos sugeridos
 

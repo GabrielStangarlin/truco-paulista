@@ -1,9 +1,22 @@
 <?php
 
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\RankingController;
 use App\Http\Controllers\RoomController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [RoomController::class, 'home'])->name('home');
+Route::get('/ranking', [RankingController::class, 'index'])->name('ranking');
+Route::get('/jogadores/{user}', [RankingController::class, 'show'])->name('players.show');
+
+Route::middleware('guest')->group(function () {
+    Route::get('/criar-conta', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('/criar-conta', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::get('/entrar', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/entrar', [AuthController::class, 'login'])->middleware('throttle:20,1');
+});
+Route::post('/sair', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
+
 Route::post('/salas', [RoomController::class, 'store'])->name('rooms.store');
 
 Route::prefix('/s/{code}')->name('rooms.')->group(function () {
