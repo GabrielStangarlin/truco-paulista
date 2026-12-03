@@ -1,0 +1,13 @@
+@import 'tailwindcss';
+
+@source '../views/**/*.blade.php';
+@source '../js/**/*.vue';
+
+@theme {
+    --font-sans: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+}
+
+/* Feltro da mesa */
+.felt {
+    background: radial-gradient(ellipse at center, #15803d 0%, #166534 45%, #14532d 100%);
+}

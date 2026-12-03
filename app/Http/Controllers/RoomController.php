@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Truco\RoomService;
+use App\Truco\TrucoException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class RoomController extends Controller
+{
+    public function __construct(private readonly RoomService $rooms) {}
+
+    public function home(): Response
+    {
+        return Inertia::render('Home');
+    }
+
+    /** Cria uma sala privada e senta quem a criou no lugar 1. */
+    public function store(Request $request): RedirectResponse
+    {
+        $name = $this->rememberName($request);
+        $room = $this->rooms->create($request->session()->get('player_id'), $name);
+
+        return redirect()->route('rooms.show', $room['code']);
+    }
+
+    /** Página da mesa. Quem ainda não está sentado vê o formulário para entrar. */
+    public function show(Request $request, string $code): Response|RedirectResponse
+    {
+        $room = $this->rooms->find($code);
+        if ($room === null) {
+            return redirect()->route('home')->with('error', 'Sala não encontrada ou expirada.');
+        }
+
+        return Inertia::render('Room', [
+            'initialState' => $this->rooms->view($room, $request->session()->get('player_id')),
+        ]);
+    }
+
+    public function join(Request $request, string $code): RedirectResponse
+    {
+        $name = $this->rememberName($request);
+        $seat = $request->integer('seat', -1);
+
+        return $this->attempt(fn () => $this->rooms->join(
+            $code, $request->session()->get('player_id'), $name, $seat >= 0 ? $seat : null,
+        ), $code);
+    }
+
+    public function move(Request $request, string $code): RedirectResponse
+    {
+        $data = $request->validate(['seat' => ['required', 'integer', 'between:0,3']]);
+
+        return $this->attempt(fn () => $this->rooms->moveSeat($code, $request->session()->get('player_id'), $data['seat']), $code);
+    }
+
+    public function start(Request $request, string $code): RedirectResponse
+    {
+        return $this->attempt(fn () => $this->rooms->start($code, $request->session()->get('player_id')), $code);
+    }
+
+    /** Estado da mesa visto por este jogador (pedido pela interface a cada aviso em tempo real). */
+    public function state(Request $request, string $code): JsonResponse
+    {
+        $room = $this->rooms->find($code);
+        abort_if($room === null, 404);
+
+        return response()->json($this->rooms->view($room, $request->session()->get('player_id')));
+    }
+
+    public function action(Request $request, string $code): JsonResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['play', 'truco', 'accept', 'run', 'raise', 'eleven_play', 'eleven_run'])],
+            'card' => ['nullable', 'string', 'max:3'],
+        ]);
+
+        $playerId = $request->session()->get('player_id');
+
+        try {
+            $room = $this->rooms->act($code, $playerId, $data['action'], $data['card'] ?? null);
+        } catch (TrucoException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($this->rooms->view($room, $playerId));
+    }
+
+    private function rememberName(Request $request): string
+    {
+        $name = trim($request->validate(['name' => ['required', 'string', 'max:20']])['name']);
+        $request->session()->put('player_name', $name);
+
+        return $name;
+    }
+
+    private function attempt(callable $callback, string $code): RedirectResponse
+    {
+        try {
+            $callback();
+        } catch (TrucoException $e) {
+            return redirect()->route('rooms.show', $code)->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('rooms.show', $code);
+    }
+}
