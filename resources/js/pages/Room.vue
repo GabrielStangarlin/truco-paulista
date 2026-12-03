@@ -583,7 +583,14 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                         <TransitionGroup
                             tag="div"
                             name="deal"
-                            :class="['flex', pos === 'top' ? '-space-x-6' : '-space-y-10 flex-col sm:flex-row sm:-space-x-6 sm:space-y-0']"
+                            :class="[
+                                'flex',
+                                pos === 'top'
+                                    ? game.partnerCards
+                                        ? 'gap-1 sm:gap-1.5' // mão de onze: cartas do parceiro lado a lado, todas legíveis
+                                        : '-space-x-6'
+                                    : '-space-y-10 flex-col sm:flex-row sm:-space-x-6 sm:space-y-0',
+                            ]"
                         >
                             <template v-if="pos === 'top' && game.partnerCards">
                                 <PlayingCard
