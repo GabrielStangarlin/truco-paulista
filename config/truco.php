@@ -15,4 +15,10 @@ return [
 
     // Ao fim de quantos segundos sem abrir a mesa um jogador fica ausente e um bot joga por ele.
     'away_after' => (int) env('TRUCO_AWAY_AFTER', 60),
+
+    // Os bots dizem frases pré-definidas (config/truco_falas.php) no balão da mesa.
+    'bot_talk' => (bool) env('TRUCO_BOT_TALK', true),
+
+    // Pausa mínima entre falas de bots na mesma sala (segundos). O fim da partida fala sempre.
+    'bot_talk_cooldown' => (int) env('TRUCO_BOT_TALK_COOLDOWN', 6),
 ];
