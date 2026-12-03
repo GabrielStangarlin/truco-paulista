@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Truco\BotLevel;
+use App\Truco\ChatService;
 use App\Truco\RoomService;
 use App\Truco\TrucoException;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +15,10 @@ use Inertia\Response;
 
 class RoomController extends Controller
 {
-    public function __construct(private readonly RoomService $rooms) {}
+    public function __construct(
+        private readonly RoomService $rooms,
+        private readonly ChatService $chat,
+    ) {}
 
     public function home(): Response
     {
@@ -49,7 +53,8 @@ class RoomController extends Controller
         $room = $this->rooms->rejoin($room['code'], $playerId);
 
         return Inertia::render('Room', [
-            'initialState' => $this->rooms->view($room, $request->session()->get('player_id')),
+            'initialState' => $this->view($room, $request->session()->get('player_id')),
+            'emojis' => ChatService::EMOJIS,
         ]);
     }
 
@@ -98,7 +103,7 @@ class RoomController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json($this->rooms->view($room, $playerId));
+        return response()->json($this->view($room, $playerId));
     }
 
     public function start(Request $request, string $code): RedirectResponse
@@ -116,7 +121,7 @@ class RoomController extends Controller
         $this->rooms->touch($room['code'], $playerId);
         $this->rooms->markAbsent($room['code']);
 
-        return response()->json($this->rooms->view($this->rooms->findOrFail($code), $playerId));
+        return response()->json($this->view($this->rooms->findOrFail($code), $playerId));
     }
 
     public function action(Request $request, string $code): JsonResponse
@@ -135,7 +140,30 @@ class RoomController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json($this->rooms->view($room, $playerId));
+        return response()->json($this->view($room, $playerId));
+    }
+
+    /** Mensagem ou reação na conversa da mesa. */
+    public function chat(Request $request, string $code): JsonResponse
+    {
+        $data = $request->validate([
+            'kind' => ['required', Rule::in(['text', 'emoji'])],
+            'body' => ['required', 'string', 'max:500'],
+        ]);
+
+        try {
+            $message = $this->chat->send($code, $request->session()->get('player_id'), $data['kind'], $data['body']);
+        } catch (TrucoException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['message' => $message]);
+    }
+
+    /** Vista da mesa para este jogador, com as últimas mensagens da conversa. */
+    private function view(array $room, ?string $playerId): array
+    {
+        return [...$this->rooms->view($room, $playerId), 'chat' => $this->chat->messages($room['code'])];
     }
 
     private function rememberName(Request $request): string
