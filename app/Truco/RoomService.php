@@ -141,6 +141,16 @@ class RoomService
         return $player !== null && ($player['bot'] || ! empty($player['away']));
     }
 
+    /** Estilo de jogo de um lugar: o da personalidade do bot; humanos ausentes jogam equilibrado. */
+    public function botStyle(?array $player): BotStyle
+    {
+        if ($player === null || empty($player['bot'])) {
+            return BotStyle::Equilibrado;
+        }
+
+        return $this->talk->styleOf($this->talk->personaOf([$player], 0));
+    }
+
     /** Nível dos bots da sala (salas antigas, sem nível, ficam no médio). */
     public static function botLevel(array $room): BotLevel
     {
@@ -342,15 +352,19 @@ class RoomService
                 throw new TrucoException('A partida já começou.');
             }
 
-            // Cada bot novo recebe uma personalidade diferente (nome e jeito de falar).
+            // Cada bot novo recebe uma personalidade diferente, ao calhas: nome,
+            // jeito de falar e estilo de jogo (blefador, conservador, analista...).
             $empty = array_keys(array_filter($room['seats'], fn ($p) => $p === null));
             $taken = array_column(array_filter($room['seats']), 'persona');
+            $names = array_column(array_filter($room['seats']), 'name');
             $personas = array_values(array_diff($this->talk->pickPersonas(count($empty) + count($taken)), $taken));
             foreach ($empty as $i => $seat) {
                 $persona = $personas[$i] ?? 'provocador';
+                $name = $this->talk->pickName($persona, $names);
+                $names[] = $name;
                 $room['seats'][$seat] = [
                     'id' => 'bot-'.$seat,
-                    'name' => config("truco_falas.{$persona}.name", 'Bot '.($seat + 1)),
+                    'name' => $name,
                     'bot' => true,
                     'persona' => $persona,
                 ];
@@ -423,7 +437,7 @@ class RoomService
             }
 
             $game = TrucoGame::fromArray($room['game']);
-            $move = $this->bot->decide($game, $seat, self::botLevel($room));
+            $move = $this->bot->decide($game, $seat, self::botLevel($room), $this->botStyle($room['seats'][$seat]));
             if ($move === null) {
                 return false;
             }
@@ -509,6 +523,12 @@ class RoomService
     // O que cada jogador vê
     // ------------------------------------------------------------------
 
+    /** @return array{value:string, label:string, hint:string} */
+    private function styleView(BotStyle $style): array
+    {
+        return ['value' => $style->value, 'label' => $style->label(), 'hint' => $style->hint()];
+    }
+
     /**
      * Vista da mesa para um jogador: só as próprias cartas (e as do parceiro
      * na mão de onze). As cartas dos outros aparecem apenas como quantidade.
@@ -527,6 +547,7 @@ class RoomService
                 'name' => $p['name'],
                 'bot' => $p['bot'],
                 'away' => ! empty($p['away']),
+                'style' => $p['bot'] ? $this->styleView($this->botStyle($p)) : null,
             ], $room['seats']),
             'away' => $mySeat !== null && ! empty($room['seats'][$mySeat]['away']),
             'game' => null,

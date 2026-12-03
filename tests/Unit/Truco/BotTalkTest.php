@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Truco;
 
+use App\Truco\BotStyle;
 use App\Truco\BotTalk;
 use App\Truco\TrucoGame;
 use PHPUnit\Framework\Attributes\Test;
@@ -222,5 +223,29 @@ class BotTalkTest extends TestCase
     {
         $this->assertSame('Zé', BotTalk::shortName('Bot Zé'));
         $this->assertSame('Gabriel', BotTalk::shortName('Gabriel'));
+    }
+
+    #[Test]
+    public function nome_do_bot_e_sorteado_sem_repetir_os_da_mesa(): void
+    {
+        $personas = ['x' => ['name' => 'Bot Ana', 'names' => ['Bot Ana', 'Bot Bia', 'Bot Cris'], 'style' => 'blefador']];
+        $talk = new BotTalk(new Randomizer, $personas);
+
+        for ($i = 0; $i < 20; $i++) {
+            $this->assertSame('Bot Cris', $talk->pickName('x', ['Bot Ana', 'Bot Bia']));
+            $this->assertContains($talk->pickName('x'), ['Bot Ana', 'Bot Bia', 'Bot Cris']);
+        }
+        $this->assertSame('Bot Ana', $talk->pickName('x', ['Bot Ana', 'Bot Bia', 'Bot Cris']), 'Sem nomes livres usa o principal');
+    }
+
+    #[Test]
+    public function estilo_vem_da_personalidade_e_mesas_antigas_reconhecem_os_nomes_novos(): void
+    {
+        $personas = ['x' => ['name' => 'Bot Ana', 'names' => ['Bot Ana', 'Bot Bia'], 'style' => 'analista', 'lines' => []]];
+        $talk = new BotTalk(new Randomizer, $personas);
+
+        $this->assertSame(BotStyle::Analista, $talk->styleOf('x'));
+        $this->assertSame(BotStyle::Equilibrado, $talk->styleOf('nao-existe'));
+        $this->assertSame('x', $talk->personaOf([['name' => 'Bot Bia', 'bot' => true]], 0));
     }
 }

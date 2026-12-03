@@ -67,6 +67,36 @@ final class BotTalk
         return $picked;
     }
 
+    /**
+     * Nome ao calhas para um bot desta personalidade, evitando os nomes já
+     * usados na mesa.
+     *
+     * @param  list<string>  $taken
+     */
+    public function pickName(string $persona, array $taken = []): string
+    {
+        $config = $this->personas()[$persona] ?? [];
+        $names = $config['names'] ?? [];
+        if (isset($config['name'])) {
+            $names[] = $config['name'];
+        }
+
+        $free = array_values(array_diff(array_unique($names), $taken));
+        if ($free === []) {
+            return $config['name'] ?? 'Bot';
+        }
+
+        return $free[$this->random->getInt(0, count($free) - 1)];
+    }
+
+    /** Estilo de jogo de uma personalidade (sem estilo: equilibrado). */
+    public function styleOf(?string $persona): BotStyle
+    {
+        $style = $this->personas()[$persona]['style'] ?? null;
+
+        return BotStyle::tryFrom((string) $style) ?? BotStyle::Equilibrado;
+    }
+
     /** Personalidade de um lugar de bot (mesas antigas: pelo nome ou pelo lugar). */
     public function personaOf(array $seats, int $seat): ?string
     {
@@ -80,7 +110,7 @@ final class BotTalk
             return $player['persona'];
         }
         foreach ($personas as $key => $persona) {
-            if ($persona['name'] === $player['name']) {
+            if ($persona['name'] === $player['name'] || in_array($player['name'], $persona['names'] ?? [], true)) {
                 return $key;
             }
         }
