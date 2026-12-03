@@ -358,7 +358,17 @@ final class TrucoGame
      */
     public function resolveHandWinner(): int|null|false
     {
-        $results = array_column($this->hand['rounds'], 'winnerTeam');
+        return self::handWinnerFromRounds(array_column($this->hand['rounds'], 'winnerTeam'));
+    }
+
+    /**
+     * A mesma regra a partir só da lista de vencedores das vazas (equipa ou
+     * null em empate). Os bots usam-na para simular o resto da mão.
+     *
+     * @param  list<int|null>  $results
+     */
+    public static function handWinnerFromRounds(array $results): int|null|false
+    {
         $count = count($results);
 
         if ($count < 2) {
