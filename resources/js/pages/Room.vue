@@ -90,8 +90,10 @@ const bubbles = ref({}); // lugar -> última mensagem, mostrada uns segundos jun
 const bubbleTimers = {};
 
 function receive(message) {
-    if (chat.value.some((m) => m.id === message.id)) return;
-    chat.value = [...chat.value, message].slice(-30);
+    // Falas dos bots só aparecem no balão: não entram no histórico da conversa.
+    const botTalk = message.kind === 'bot';
+    if (botTalk ? bubbles.value[message.seat]?.id === message.id : chat.value.some((m) => m.id === message.id)) return;
+    if (!botTalk) chat.value = [...chat.value, message].slice(-30);
 
     bubbles.value = { ...bubbles.value, [message.seat]: message };
     clearTimeout(bubbleTimers[message.seat]);
@@ -100,9 +102,10 @@ function receive(message) {
         const next = { ...bubbles.value };
         delete next[message.seat];
         bubbles.value = next;
-    }, 4000);
+    }, botTalk ? 4500 : 4000);
 
-    if (message.seat !== mySeat.value) {
+    // Sem som nas falas dos bots: a jogada já tem o seu som.
+    if (!botTalk && message.seat !== mySeat.value) {
         play('chat');
         if (!chatOpen.value) unread.value++;
     }
@@ -552,12 +555,21 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                                 v-if="bubbles[seatAt(pos)]"
                                 :key="bubbles[seatAt(pos)].id"
                                 :class="[
-                                    'bubble absolute z-30 w-max max-w-40 rounded-2xl bg-white px-3 py-1 text-sm font-semibold text-slate-900 shadow-lg',
+                                    'bubble absolute z-30 w-max rounded-2xl px-3 py-1 text-sm font-semibold text-slate-900 shadow-lg',
+                                    bubbles[seatAt(pos)].kind === 'bot' ? 'max-w-48 bg-amber-50 ring-2 ring-amber-400' : 'max-w-40 bg-white',
                                     pos === 'top' ? 'top-full mt-1' : 'bottom-full mb-1',
                                     pos === 'left' ? 'left-0' : pos === 'right' ? 'right-0' : '',
                                 ]"
                             >
-                                <span :class="bubbles[seatAt(pos)].kind === 'emoji' ? 'text-3xl leading-none' : 'line-clamp-2'">{{ bubbles[seatAt(pos)].body }}</span>
+                                <span
+                                    :class="
+                                        bubbles[seatAt(pos)].kind === 'emoji'
+                                            ? 'text-3xl leading-none'
+                                            : bubbles[seatAt(pos)].kind === 'bot'
+                                              ? 'line-clamp-3'
+                                              : 'line-clamp-2'
+                                    "
+                                >{{ bubbles[seatAt(pos)].body }}</span>
                             </div>
                         </transition>
                         <p

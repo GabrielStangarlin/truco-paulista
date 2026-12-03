@@ -2,6 +2,7 @@
 
 namespace App\Truco;
 
+use App\Events\ChatMessageSent;
 use App\Events\RoomUpdated;
 use App\Jobs\BotTurn;
 use App\Models\TrucoMatch;
@@ -17,9 +18,13 @@ use Random\Randomizer;
  */
 class RoomService
 {
-    private const BOT_NAMES = ['Bot Zé', 'Bot Tonho', 'Bot Dita', 'Bot Cida', 'Bot Juca', 'Bot Lia'];
+    /** Fala de bot a enviar depois de gravar a jogada. */
+    private ?array $pendingTalk = null;
 
-    public function __construct(private readonly Bot $bot = new Bot) {}
+    public function __construct(
+        private readonly Bot $bot = new Bot,
+        private readonly BotTalk $talk = new BotTalk,
+    ) {}
 
     private function store(): Repository
     {
@@ -92,6 +97,7 @@ class RoomService
         // no log e a interface apanha a mudança pela atualização periódica.
         // (event() envia logo; broadcast() só enviaria depois, fora do rescue.)
         rescue(fn () => event(new RoomUpdated($room['code'], $room['version'])));
+        $this->sendTalk($room['code']);
 
         if ($this->botToAct($room) !== null) {
             // Depois de fechar uma vaza o bot espera mais, para todos verem as cartas.
@@ -336,11 +342,18 @@ class RoomService
                 throw new TrucoException('A partida já começou.');
             }
 
-            $names = self::BOT_NAMES;
-            foreach ($room['seats'] as $seat => $player) {
-                if ($player === null) {
-                    $room['seats'][$seat] = ['id' => 'bot-'.$seat, 'name' => $names[$seat], 'bot' => true];
-                }
+            // Cada bot novo recebe uma personalidade diferente (nome e jeito de falar).
+            $empty = array_keys(array_filter($room['seats'], fn ($p) => $p === null));
+            $taken = array_column(array_filter($room['seats']), 'persona');
+            $personas = array_values(array_diff($this->talk->pickPersonas(count($empty) + count($taken)), $taken));
+            foreach ($empty as $i => $seat) {
+                $persona = $personas[$i] ?? 'provocador';
+                $room['seats'][$seat] = [
+                    'id' => 'bot-'.$seat,
+                    'name' => config("truco_falas.{$persona}.name", 'Bot '.($seat + 1)),
+                    'bot' => true,
+                    'persona' => $persona,
+                ];
             }
 
             $dealer = (new Randomizer)->getInt(0, TrucoGame::SEATS - 1);
@@ -364,9 +377,11 @@ class RoomService
                 throw new TrucoException('Um bot está a jogar por ti. Volta à mesa para jogares.');
             }
 
-            $game = TrucoGame::fromArray($room['game']);
+            $before = $room['game'];
+            $game = TrucoGame::fromArray($before);
             $game->apply($seat, $action, $card);
             $room['game'] = $game->toArray();
+            $this->queueTalk($room, $before, $seat, $action);
         });
     }
 
@@ -413,9 +428,64 @@ class RoomService
                 return false;
             }
 
+            $before = $room['game'];
             $game->apply($seat, $move['action'], $move['card'] ?? null);
             $room['game'] = $game->toArray();
+            $this->queueTalk($room, $before, $seat, $move['action']);
         });
+    }
+
+    // ------------------------------------------------------------------
+    // Falas dos bots (só no balão da mesa, sem IA)
+    // ------------------------------------------------------------------
+
+    private function talkKey(string $code): string
+    {
+        return 'truco:talk:'.strtoupper($code);
+    }
+
+    /**
+     * Decide se um bot comenta a jogada. Respeita uma pausa mínima entre
+     * falas (menos no fim da partida) e evita repetir frases recentes.
+     * Corre dentro do bloqueio da sala; a fala só sai depois de gravar.
+     */
+    private function queueTalk(array $room, array $before, int $seat, string $action): void
+    {
+        if (! config('truco.bot_talk')) {
+            return;
+        }
+
+        $state = $this->store()->get($this->talkKey($room['code']), ['until' => 0, 'recent' => []]);
+        $quiet = now()->getTimestamp() < $state['until'];
+
+        $line = $this->talk->react($before, $room['game'], $seat, $action, $room['seats'], $state['recent'], $quiet);
+        if ($line === null) {
+            return;
+        }
+
+        $this->store()->put($this->talkKey($room['code']), [
+            'until' => now()->getTimestamp() + config('truco.bot_talk_cooldown'),
+            'recent' => array_slice([...$state['recent'], $line['template']], -8),
+        ], config('truco.room_ttl'));
+
+        $this->pendingTalk = [
+            'id' => (string) Str::ulid(),
+            'seat' => $line['seat'],
+            'name' => $room['seats'][$line['seat']]['name'],
+            'kind' => 'bot',
+            'body' => $line['body'],
+            'at' => now()->getTimestamp(),
+        ];
+    }
+
+    /** Envia em tempo real a fala guardada. Não fica no histórico da conversa: só aparece no balão. */
+    private function sendTalk(string $code): void
+    {
+        $message = $this->pendingTalk;
+        $this->pendingTalk = null;
+        if ($message !== null) {
+            rescue(fn () => event(new ChatMessageSent($code, $message)));
+        }
     }
 
     private function persistIfFinished(array &$room): void
