@@ -104,7 +104,7 @@ class RoomService
     // Sala e lugares
     // ------------------------------------------------------------------
 
-    public function create(string $playerId, string $name): array
+    public function create(string $playerId, string $name, BotLevel $botLevel = BotLevel::Medio): array
     {
         do {
             $code = strtoupper(Str::random(6));
@@ -115,6 +115,7 @@ class RoomService
             'hostId' => $playerId,
             'seats' => [0 => $this->human($playerId, $name), 1 => null, 2 => null, 3 => null],
             'game' => null,
+            'botLevel' => $botLevel->value,
             'version' => 1,
             'saved' => false,
         ];
@@ -132,6 +133,12 @@ class RoomService
     public static function botControlled(?array $player): bool
     {
         return $player !== null && ($player['bot'] || ! empty($player['away']));
+    }
+
+    /** Nível dos bots da sala (salas antigas, sem nível, ficam no médio). */
+    public static function botLevel(array $room): BotLevel
+    {
+        return BotLevel::tryFrom($room['botLevel'] ?? '') ?? BotLevel::Medio;
     }
 
     public function seatOf(array $room, string $playerId): ?int
@@ -401,7 +408,7 @@ class RoomService
             }
 
             $game = TrucoGame::fromArray($room['game']);
-            $move = $this->bot->decide($game, $seat);
+            $move = $this->bot->decide($game, $seat, self::botLevel($room));
             if ($move === null) {
                 return false;
             }
@@ -444,6 +451,7 @@ class RoomService
             'code' => $room['code'],
             'version' => $room['version'],
             'isHost' => $playerId !== null && $room['hostId'] === $playerId,
+            'botLevel' => ['value' => self::botLevel($room)->value, 'label' => self::botLevel($room)->label()],
             'mySeat' => $mySeat,
             'seats' => array_map(fn ($p) => $p === null ? null : [
                 'name' => $p['name'],

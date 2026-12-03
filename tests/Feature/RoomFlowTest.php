@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\TrucoMatch;
+use App\Truco\BotLevel;
 use App\Truco\RoomService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia;
@@ -72,6 +73,42 @@ class RoomFlowTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertNull(app(RoomService::class)->find($code)['game']);
+    }
+
+    #[Test]
+    public function o_anfitriao_escolhe_o_nivel_dos_bots_ao_criar_a_sala(): void
+    {
+        $response = $this->withSession(['player_id' => 'host'])
+            ->post('/salas', ['name' => 'Gabriel', 'bot_level' => 'dificil']);
+        $code = basename(parse_url($response->headers->get('Location'), PHP_URL_PATH));
+
+        $this->assertSame('dificil', app(RoomService::class)->find($code)['botLevel']);
+        $this->withSession(['player_id' => 'host'])->getJson("/s/{$code}/estado")
+            ->assertJsonPath('botLevel', ['value' => 'dificil', 'label' => 'Difícil']);
+    }
+
+    #[Test]
+    public function sem_escolha_os_bots_ficam_no_nivel_medio_e_niveis_invalidos_sao_recusados(): void
+    {
+        $code = $this->createRoom();
+        $this->assertSame('medio', app(RoomService::class)->find($code)['botLevel']);
+
+        $this->withSession(['player_id' => 'outro'])
+            ->post('/salas', ['name' => 'Ana', 'bot_level' => 'impossivel'])
+            ->assertSessionHasErrors('bot_level');
+    }
+
+    #[Test]
+    public function os_bots_jogam_com_o_nivel_da_sala(): void
+    {
+        $rooms = app(RoomService::class);
+        $room = $rooms->create('host', 'Gabriel', BotLevel::Facil);
+        $rooms->start($room['code'], 'host', seed: 3);
+
+        $this->assertSame(BotLevel::Facil, RoomService::botLevel($rooms->find($room['code'])));
+
+        // Sem nível guardado (salas criadas antes desta versão) usa-se o médio.
+        $this->assertSame(BotLevel::Medio, RoomService::botLevel(['code' => 'X']));
     }
 
     #[Test]

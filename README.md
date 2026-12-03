@@ -35,13 +35,20 @@ Abre http://localhost:8000, cria uma sala e partilha o link.
 php artisan test
 ```
 
+Para comparar os níveis dos bots, põe-nos a jogar entre si:
+
+```bash
+php artisan truco:simular --partidas=400
+```
+
 Os testes cobrem as regras (vazas, empates, truco/seis/nove/doze, correr, mão de onze, mão de ferro, fim aos 12 pontos), 30 partidas completas só com bots e o fluxo das salas por HTTP.
 
 ## Como está organizado
 
 - `app/Truco/Card.php`: baralho de 40 cartas, vira, manilha e força das cartas.
 - `app/Truco/TrucoGame.php`: motor de regras. O servidor decide tudo; o estado é um array simples, fácil de guardar no Redis.
-- `app/Truco/Bot.php`: bot que joga só com o que um jogador veria.
+- `app/Truco/Bot.php`: bots fácil, médio e difícil. Decidem só a partir de `BotView.php`, que tem apenas o que um jogador naquele lugar veria.
+- `app/Truco/HandSimulator.php`: o bot difícil imagina várias distribuições possíveis das cartas que não vê e calcula a hipótese de ganhar a mão.
 - `app/Truco/RoomService.php`: salas, lugares, bloqueio contra jogadas simultâneas, vista de cada jogador e agendamento dos bots.
 - `app/Events/RoomUpdated.php`: aviso em tempo real. Leva só a versão da mesa; cada jogador vai buscar a sua vista por HTTP, por isso as cartas nunca passam num canal público.
 - `resources/js/pages/Room.vue`: sala de espera e mesa.
