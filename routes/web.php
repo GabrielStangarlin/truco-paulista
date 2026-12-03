@@ -15,4 +15,5 @@ Route::prefix('/s/{code}')->name('rooms.')->group(function () {
     Route::post('/comecar', [RoomController::class, 'start'])->name('start');
     Route::get('/estado', [RoomController::class, 'state'])->name('state');
     Route::post('/jogada', [RoomController::class, 'action'])->name('action')->middleware('throttle:120,1');
+    Route::post('/conversa', [RoomController::class, 'chat'])->name('chat')->middleware('throttle:30,1');
 });

@@ -23,8 +23,8 @@ const isManilha = computed(() => props.code && rank.value === props.manilha);
 
 const sizes = {
     sm: 'w-10 h-14 text-sm',
-    md: 'w-14 h-20 text-lg',
-    lg: 'w-20 h-28 text-2xl sm:w-24 sm:h-36 sm:text-3xl',
+    md: 'w-12 h-[4.25rem] text-base sm:w-14 sm:h-20 sm:text-lg',
+    lg: 'w-[4.5rem] h-[6.25rem] text-xl sm:w-24 sm:h-36 sm:text-3xl',
 };
 </script>
 

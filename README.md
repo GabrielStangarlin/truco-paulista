@@ -44,7 +44,10 @@ Os testes cobrem as regras (vazas, empates, truco/seis/nove/doze, correr, mão d
 - `app/Truco/Bot.php`: bot que joga só com o que um jogador veria.
 - `app/Truco/RoomService.php`: salas, lugares, bloqueio contra jogadas simultâneas, vista de cada jogador e agendamento dos bots.
 - `app/Events/RoomUpdated.php`: aviso em tempo real. Leva só a versão da mesa; cada jogador vai buscar a sua vista por HTTP, por isso as cartas nunca passam num canal público.
-- `resources/js/pages/Room.vue`: sala de espera e mesa.
+- `app/Truco/ChatService.php` e `app/Events/ChatMessageSent.php`: conversa da mesa (mensagens e reações). Guarda as últimas 30 por sala, à parte da mesa, e limita a 5 mensagens por 10 s por jogador.
+- `resources/js/pages/Room.vue`: sala de espera e mesa (animações das cartas, aviso de vez, grito de truco).
+- `resources/js/components/TableChat.vue`: painel da conversa, com frases rápidas.
+- `resources/js/composables/useSounds.js`: sons gerados no navegador, com botão para silenciar.
 
 ## Regras implementadas
 
