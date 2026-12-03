@@ -25,6 +25,8 @@ let shownRoundTimer = null;
 const game = computed(() => state.value.game);
 const mySeat = computed(() => state.value.mySeat);
 const seated = computed(() => mySeat.value !== null);
+// Pontos de ranking ganhos ou perdidos no fim da partida (só para contas que estavam desde o início).
+const myRatingChange = computed(() => (seated.value ? (game.value?.ratingChanges?.[mySeat.value] ?? null) : null));
 const myTeam = computed(() => (seated.value ? mySeat.value % 2 : 0));
 const shareUrl = computed(() => window.location.origin + `/s/${state.value.code}`);
 const actions = computed(() => game.value?.actions ?? []);
@@ -473,7 +475,11 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                 {{ game ? 'A partida já começou. Vais ficar no lugar de um bot.' : 'Escolhe um nome para te sentares.' }}
             </p>
             <form class="mt-4 space-y-3" @submit.prevent="join()">
+                <p v-if="page.props.auth?.user" class="text-sm">
+                    Vais sentar-te como <b class="text-amber-300">{{ page.props.auth.user.name }}</b>.
+                </p>
                 <input
+                    v-else
                     v-model="joinForm.name"
                     maxlength="20"
                     required
@@ -820,6 +826,12 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
 
             <div v-if="game.status === 'finished'" class="mt-3 text-center">
                 <p class="text-lg font-bold">{{ statusText }} {{ game.score[myTeam] }} a {{ game.score[1 - myTeam] }}</p>
+                <p v-if="myRatingChange !== null" :class="['text-sm font-bold', myRatingChange >= 0 ? 'text-emerald-300' : 'text-red-300']">
+                    {{ myRatingChange >= 0 ? '+' : '' }}{{ myRatingChange }} pontos no ranking
+                </p>
+                <p v-else-if="seated && !page.props.auth?.user" class="text-sm text-emerald-200/80">
+                    <a href="/criar-conta" class="text-amber-300 underline">Cria uma conta</a> para as próximas partidas contarem para o ranking.
+                </p>
                 <button v-if="state.isHost" class="mt-2 rounded-lg bg-amber-400 px-6 py-2 font-bold text-amber-950" @click="start">Jogar outra</button>
             </div>
         </section>

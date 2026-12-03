@@ -95,7 +95,7 @@ class BotTalkFlowTest extends TestCase
         foreach ([1, 2, 3] as $seat) {
             $style = BotStyle::from(config("truco_falas.{$seats[$seat]['persona']}.style"));
             $this->assertSame(['value' => $style->value, 'label' => $style->label(), 'hint' => $style->hint()], $view[$seat]['style']);
-            $this->assertSame(['name', 'bot', 'away', 'style'], array_keys($view[$seat]));
+            $this->assertSame(['name', 'bot', 'userId', 'away', 'style'], array_keys($view[$seat]));
         }
     }
 

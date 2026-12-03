@@ -166,8 +166,13 @@ class RoomController extends Controller
         return [...$this->rooms->view($room, $playerId), 'chat' => $this->chat->messages($room['code'])];
     }
 
+    /** Nome à mesa: o da conta, se houver sessão iniciada; senão o escrito pelo convidado. */
     private function rememberName(Request $request): string
     {
+        if ($request->user() !== null) {
+            return $request->user()->name;
+        }
+
         $name = trim($request->validate(['name' => ['required', 'string', 'max:20']])['name']);
         $request->session()->put('player_name', $name);
 
