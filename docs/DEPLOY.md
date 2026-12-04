@@ -1,0 +1,95 @@
+# Publicar o Truco Paulista (Hostinger KVM + Coolify)
+
+Guia curto para pôr o jogo online numa VPS da Hostinger com o Coolify. Tudo corre em contentores a partir de `docker-compose.prod.yml`.
+
+## O que fica a correr
+
+| Serviço | Para quê | Porta interna |
+|---|---|---|
+| `app` | Site (Nginx + PHP 8.3). No arranque corre as migrações e as caches | 8080 |
+| `queue` | Jogadas dos bots e emails | — |
+| `reverb` | Tempo real (WebSockets) | 8000 |
+| `mysql` | Contas, ranking e histórico | — |
+| `redis` | Mesas ativas, cache, sessões e fila | — |
+
+O site e o Reverb precisam de **dois endereços com HTTPS**, por exemplo:
+
+- `truco.exemplo.com` → site
+- `ws.truco.exemplo.com` → Reverb
+
+## 1. Preparar a VPS e o domínio
+
+1. Na Hostinger, cria a VPS **KVM 1** com o modelo **Ubuntu + Coolify** (já vem instalado).
+2. Abre o Coolify em `http://IP-DA-VPS:8000`, cria a conta de administrador e confirma que o servidor `localhost` está "Reachable".
+3. No teu fornecedor de domínio, cria dois registos **A** a apontar para o IP da VPS: `truco` e `ws.truco` (ou os nomes que quiseres).
+
+> Com só 1 CPU, cada deploy demora alguns minutos (a compilação do frontend é a parte mais pesada). É normal.
+
+## 2. Criar o recurso no Coolify
+
+1. **Projects → New → Add Resource → Public Repository** (o repositório é público).
+   - URL: `https://github.com/GabrielStangarlin/truco-paulista`
+   - Branch: `main`
+   - Build Pack: **Docker Compose**
+   - Docker Compose Location: `/docker-compose.prod.yml`
+2. Depois de carregar o ficheiro, o Coolify mostra os serviços. Em **Domains**:
+   - `app`: `https://truco.exemplo.com:8080`
+   - `reverb`: `https://ws.truco.exemplo.com:8000`
+
+   O `:8080` e o `:8000` dizem ao Coolify para que porta do contentor encaminhar; o browser usa sempre a 443. O certificado HTTPS é criado sozinho.
+
+## 3. Variáveis de ambiente
+
+Copia o conteúdo de [`.env.production.example`](../.env.production.example) para **Environment Variables** e preenche:
+
+| Variável | Como obter |
+|---|---|
+| `APP_KEY` | No teu PC: `php artisan key:generate --show` |
+| `APP_URL` | `https://truco.exemplo.com` |
+| `REVERB_PUBLIC_HOST` | `ws.truco.exemplo.com` (sem `https://`) |
+| `REVERB_APP_KEY`, `REVERB_APP_SECRET` | `openssl rand -hex 16` (um para cada) |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `REDIS_PASSWORD` | `openssl rand -hex 16` (um para cada) |
+| `MAIL_*` | Conta SMTP para o email de recuperar palavra-passe |
+
+**Importante:** marca `REVERB_APP_KEY` e `REVERB_PUBLIC_HOST` como **Build Variable**. Entram no JavaScript na compilação; se mudarem, é preciso novo deploy.
+
+### Email
+
+O jogo só envia um email: o de recuperar a palavra-passe. Qualquer SMTP serve:
+
+- **Email da Hostinger** (se o domínio tiver caixa de correio): `smtp.hostinger.com`, porta `465`, `MAIL_SCHEME=smtps`.
+- **Brevo, Resend ou Mailgun**: têm plano gratuito; usa os dados SMTP que eles dão.
+
+Sem email configurado, o jogo funciona na mesma; só a recuperação de palavra-passe fica sem enviar.
+
+## 4. Deploy
+
+1. Carrega em **Deploy** e acompanha o registo. O primeiro demora mais (descarrega imagens e compila tudo).
+2. Quando os 5 serviços estiverem verdes, abre `https://truco.exemplo.com`.
+3. Teste rápido:
+   - Cria uma sala e começa contra bots: se os bots jogam, a **fila** está bem.
+   - Abre a mesma sala noutro browser: se a jogada aparece logo no outro, o **Reverb** está bem. (Se demorar uns segundos, o WebSocket falhou e a mesa está a usar a atualização periódica: revê `REVERB_PUBLIC_HOST` e o domínio do serviço `reverb`.)
+   - Cria uma conta e pede "Esqueci-me": confirma que o email chega.
+
+### Deploys automáticos
+
+Em **Configuration → General**, ativa **Auto Deploy**. Com o repositório público, o Coolify verifica a `main`; para deploy imediato a cada merge, adiciona o webhook que o Coolify indica em **Webhooks** nas definições do repositório no GitHub.
+
+## 5. Depois de publicar
+
+- **Cópias de segurança:** em **Scheduled Tasks** do recurso, cria uma tarefa diária no serviço `mysql`:
+  `sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --single-transaction truco | gzip > /var/lib/mysql/backup-$(date +%a).sql.gz'`
+  Fica uma cópia por dia da semana dentro do volume. Para guardar fora da VPS, usa a opção S3 do Coolify.
+- **Logs:** cada serviço mostra os seus em **Logs**. Erros do Laravel vão para lá (`LOG_CHANNEL=stderr`).
+- **Comandos:** em **Terminal**, escolhe o serviço `app` e corre, por exemplo, `php artisan tinker`.
+- **Atualizar regras ou textos:** é só fazer merge na `main` e novo deploy. As mesas a decorrer ficam no Redis e sobrevivem ao deploy.
+
+## Problemas comuns
+
+| Sintoma | Causa provável |
+|---|---|
+| Página abre mas sem estilos | `APP_URL` com `http://` em vez de `https://` |
+| Bots não jogam | Serviço `queue` parado: vê os logs dele |
+| Jogadas só aparecem passados segundos | WebSocket sem ligação: `REVERB_PUBLIC_HOST` errado, falta o domínio no serviço `reverb`, ou não foi marcado como Build Variable |
+| Erro 419 ao submeter formulários | `APP_URL` não coincide com o domínio aberto no browser |
+| "Demasiados pedidos" ao jogar | Limites em `AppServiceProvider::configureRateLimiting()` |

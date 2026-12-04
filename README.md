@@ -77,9 +77,12 @@ Os testes cobrem as regras (vazas, empates, truco/seis/nove/doze, correr, mão d
 - Só conta para o ranking quem estava sentado quando a partida começou. Quem entra a meio fica com a partida no histórico, sem pontos. Quem sai a meio continua responsável pelo resultado.
 - Perfil (`/jogadores/{id}`): pontos, máximo, posição, vitórias/derrotas, trucos pedidos e as últimas 20 partidas.
 
+## Publicar online
+
+Imagem Docker (`Dockerfile`) e `docker-compose.prod.yml` com site, fila, Reverb, MySQL e Redis, prontos para o Coolify. Passo a passo em [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Próximos passos sugeridos
 
-- Jogar carta "coberta" (virada para baixo) na 2.ª e 3.ª vaza, e cartas às escuras na mão de ferro.
-- Mostrar a última vaza por uns segundos antes de dar a mão seguinte.
-- Reconexão e saída de jogadores (bot assume o lugar).
-- Níveis de dificuldade dos bots, chat e emojis na mesa, ranking.
+- Publicar na VPS seguindo o guia de deploy.
+- Torneios ou partidas rápidas com emparelhamento automático.
+- Bot que conversa com IA (opcional, com custo por mensagem).
