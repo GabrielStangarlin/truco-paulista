@@ -1,0 +1,152 @@
+# Produção no Coolify (tipo de recurso "Docker Compose").
+# Domínios: no Coolify, dá um domínio ao serviço "app" (porta 8080) e outro
+# ao serviço "reverb" (porta 8000). O Coolify trata do HTTPS (Let's Encrypt).
+# As variáveis ${...} preenchem-se no separador "Environment Variables".
+
+x-app: &app
+  # Todos os serviços usam a imagem construída pelo "app" (constrói-se uma vez só).
+  image: truco-paulista:latest
+  pull_policy: never
+  restart: unless-stopped
+  environment: &env
+    APP_NAME: "Truco Paulista"
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY}
+    APP_URL: ${APP_URL}
+    APP_LOCALE: pt
+    APP_FALLBACK_LOCALE: en
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: warning
+
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: 3306
+    DB_DATABASE: ${DB_DATABASE:-truco}
+    DB_USERNAME: ${DB_USERNAME:-truco}
+    DB_PASSWORD: ${DB_PASSWORD}
+
+    REDIS_CLIENT: phpredis
+    REDIS_HOST: redis
+    REDIS_PASSWORD: ${REDIS_PASSWORD}
+    REDIS_PORT: 6379
+
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: redis
+    SESSION_DRIVER: redis
+    SESSION_LIFETIME: 1440
+    SESSION_SECURE_COOKIE: "true"
+    BROADCAST_CONNECTION: reverb
+
+    REVERB_APP_ID: ${REVERB_APP_ID}
+    REVERB_APP_KEY: ${REVERB_APP_KEY}
+    REVERB_APP_SECRET: ${REVERB_APP_SECRET}
+    # O site fala com o Reverb pela rede interna, sem passar pela internet.
+    REVERB_HOST: reverb
+    REVERB_PORT: 8000
+    REVERB_SCHEME: http
+    REVERB_SERVER_HOST: 0.0.0.0
+    REVERB_SERVER_PORT: 8000
+
+    MAIL_MAILER: ${MAIL_MAILER:-smtp}
+    MAIL_HOST: ${MAIL_HOST}
+    MAIL_PORT: ${MAIL_PORT:-587}
+    MAIL_USERNAME: ${MAIL_USERNAME}
+    MAIL_PASSWORD: ${MAIL_PASSWORD}
+    MAIL_SCHEME: ${MAIL_SCHEME:-}
+    MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+    MAIL_FROM_NAME: "Truco Paulista"
+
+    TRUCO_STORE: redis
+    TRUCO_BOT_DELAY: 1
+    TRUCO_ROUND_PAUSE: 3
+    TRUCO_AWAY_AFTER: 60
+    TRUCO_BOT_TALK: "true"
+    TRUCO_BOT_TALK_COOLDOWN: 6
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  # Site (Nginx + PHP-FPM). Ao arrancar corre as migrações e as caches.
+  app:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+        # Endereço público do Reverb, usado pelo browser (ex.: ws.truco.exemplo.com).
+        VITE_REVERB_HOST: ${REVERB_PUBLIC_HOST}
+        VITE_REVERB_PORT: 443
+        VITE_REVERB_SCHEME: https
+    pull_policy: build
+    expose:
+      - "8080"
+
+  # Fila: jogadas dos bots e emails (recuperar palavra-passe).
+  queue:
+    <<: *app
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["php", "artisan", "queue:work", "--tries=3", "--max-time=3600"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-queue"]
+      start_period: 10s
+    environment:
+      <<: *env
+      AUTORUN_ENABLED: "false"
+
+  # Tempo real (WebSockets). Os browsers ligam-se por wss://REVERB_PUBLIC_HOST (porta 443).
+  reverb:
+    <<: *app
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8000"]
+    stop_signal: SIGTERM
+    environment:
+      <<: *env
+      AUTORUN_ENABLED: "false"
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "healthcheck-reverb"]
+      start_period: 10s
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-truco}
+      MYSQL_USER: ${DB_USERNAME:-truco}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${DB_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mysql-data:
+  redis-data:

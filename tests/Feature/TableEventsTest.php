@@ -256,4 +256,35 @@ class TableEventsTest extends TestCase
 
         $this->assertFalse($this->rooms()->find($code)['seats'][0]['away']);
     }
+
+    #[Test]
+    public function quem_perdeu_a_ligacao_retoma_o_lugar_sozinho_quando_a_mesa_volta(): void
+    {
+        $code = $this->fullTable();
+        $this->state($code, 0);
+
+        // O lugar 0 perde a ligação: passado o tempo, um bot joga por ele.
+        $this->travel(config('truco.away_after') + 10)->seconds();
+        $this->state($code, 1);
+        $room = $this->rooms()->find($code);
+        $this->assertTrue($room['seats'][0]['away']);
+        $this->assertSame('absent', $room['seats'][0]['awayReason']);
+
+        // A ligação volta: o primeiro pedido de estado devolve-lhe o lugar, sem carregar em nada.
+        $state = $this->state($code, 0);
+        $this->assertFalse($state['away']);
+        $this->assertSame(0, $state['mySeat']);
+        $this->assertArrayNotHasKey('awayReason', $this->rooms()->find($code)['seats'][0]);
+    }
+
+    #[Test]
+    public function quem_saiu_pelo_botao_nao_volta_sozinho(): void
+    {
+        $code = $this->fullTable();
+        $this->withSession(['player_id' => 'p1'])->post("/s/{$code}/sair");
+
+        // Um pedido de estado (ex.: outro separador aberto) não o senta de novo.
+        $this->assertTrue($this->state($code, 1)['away']);
+        $this->assertSame('left', $this->rooms()->find($code)['seats'][1]['awayReason']);
+    }
 }

@@ -1,9 +1,12 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\RoomController;
 use Illuminate\Support\Facades\Route;
+
+// Os limites de pedidos (throttle:...) estão definidos no AppServiceProvider.
 
 Route::get('/', [RoomController::class, 'home'])->name('home');
 Route::get('/ranking', [RankingController::class, 'index'])->name('ranking');
@@ -11,22 +14,32 @@ Route::get('/jogadores/{user}', [RankingController::class, 'show'])->name('playe
 
 Route::middleware('guest')->group(function () {
     Route::get('/criar-conta', [AuthController::class, 'showRegister'])->name('register');
-    Route::post('/criar-conta', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::post('/criar-conta', [AuthController::class, 'register'])->middleware('throttle:contas');
     Route::get('/entrar', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/entrar', [AuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::post('/entrar', [AuthController::class, 'login'])->middleware('throttle:contas');
+
+    // Recuperar a palavra-passe por email.
+    Route::get('/recuperar-palavra-passe', [PasswordResetController::class, 'showRequest'])->name('password.request');
+    Route::post('/recuperar-palavra-passe', [PasswordResetController::class, 'sendLink'])->middleware('throttle:recuperar')->name('password.email');
+    Route::get('/redefinir-palavra-passe/{token}', [PasswordResetController::class, 'showReset'])->name('password.reset');
+    Route::post('/redefinir-palavra-passe', [PasswordResetController::class, 'reset'])->middleware('throttle:contas')->name('password.update');
 });
 Route::post('/sair', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
-Route::post('/salas', [RoomController::class, 'store'])->name('rooms.store');
+Route::post('/salas', [RoomController::class, 'store'])->middleware('throttle:salas')->name('rooms.store');
 
-Route::prefix('/s/{code}')->name('rooms.')->group(function () {
+Route::prefix('/s/{code}')->name('rooms.')->where(['code' => '[A-Za-z0-9]{1,12}'])->group(function () {
     Route::get('/', [RoomController::class, 'show'])->name('show');
-    Route::post('/entrar', [RoomController::class, 'join'])->name('join');
-    Route::post('/lugar', [RoomController::class, 'move'])->name('move');
-    Route::post('/sair', [RoomController::class, 'leave'])->name('leave');
-    Route::post('/voltar', [RoomController::class, 'rejoin'])->name('rejoin');
-    Route::post('/comecar', [RoomController::class, 'start'])->name('start');
-    Route::get('/estado', [RoomController::class, 'state'])->name('state');
-    Route::post('/jogada', [RoomController::class, 'action'])->name('action')->middleware('throttle:120,1');
-    Route::post('/conversa', [RoomController::class, 'chat'])->name('chat')->middleware('throttle:30,1');
+    Route::get('/estado', [RoomController::class, 'state'])->middleware('throttle:estado')->name('state');
+    Route::post('/jogada', [RoomController::class, 'action'])->middleware('throttle:jogadas')->name('action');
+    Route::post('/conversa', [RoomController::class, 'chat'])->middleware('throttle:conversa')->name('chat');
+
+    Route::middleware('throttle:mesa')->group(function () {
+        Route::post('/entrar', [RoomController::class, 'join'])->name('join');
+        Route::post('/lugar', [RoomController::class, 'move'])->name('move');
+        Route::post('/sair', [RoomController::class, 'leave'])->name('leave');
+        Route::post('/voltar', [RoomController::class, 'rejoin'])->name('rejoin');
+        Route::post('/comecar', [RoomController::class, 'start'])->name('start');
+        Route::post('/opcoes', [RoomController::class, 'options'])->name('options');
+    });
 });

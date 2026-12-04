@@ -28,6 +28,17 @@ class ChatService
 
     public const BURST_SECONDS = 10;
 
+    /** Quem bate no limite estas vezes seguidas fica calado durante MUTE_SECONDS. */
+    public const STRIKES = 3;
+
+    public const MUTE_SECONDS = 60;
+
+    /** A mesma mensagem não pode ser repetida antes destes segundos. */
+    public const REPEAT_SECONDS = 20;
+
+    /** Letras ou sinais repetidos a mais ("kkkkkkkkkk") ficam com este máximo. */
+    public const MAX_REPEAT = 6;
+
     /** Reações permitidas (os botões da mesa). */
     public const EMOJIS = ['👏', '😂', '😡', '😱', '🤔', '😎', '🔥', '🙏'];
 
@@ -63,13 +74,7 @@ class ChatService
         }
 
         $body = $this->clean($kind, $body);
-
-        $limiter = 'truco:chat-limit:'.$room['code'].':'.$playerId;
-        if (RateLimiter::tooManyAttempts($limiter, self::BURST)) {
-            $wait = RateLimiter::availableIn($limiter);
-            throw new TrucoException("Calma! Espera {$wait} s para mandar outra mensagem.");
-        }
-        RateLimiter::hit($limiter, self::BURST_SECONDS);
+        $this->guardSpam($room['code'], $playerId, $kind, $body);
 
         $message = [
             'id' => (string) Str::ulid(),
@@ -92,6 +97,45 @@ class ChatService
         return $message;
     }
 
+    /**
+     * Anti-spam: limite de mensagens seguidas, castigo para quem insiste e
+     * bloqueio de mensagens repetidas. As reações também contam para o limite.
+     */
+    private function guardSpam(string $code, string $playerId, string $kind, string $body): void
+    {
+        $key = 'truco:chat:'.$code.':'.$playerId;
+
+        if (RateLimiter::tooManyAttempts($key.':mute', 1)) {
+            $wait = RateLimiter::availableIn($key.':mute');
+            throw new TrucoException("Estás calado por excesso de mensagens. Volta a falar daqui a {$wait} s.");
+        }
+
+        if (RateLimiter::tooManyAttempts($key.':burst', self::BURST)) {
+            RateLimiter::hit($key.':strikes', self::MUTE_SECONDS * 2);
+            if (RateLimiter::attempts($key.':strikes') >= self::STRIKES) {
+                RateLimiter::clear($key.':strikes');
+                RateLimiter::hit($key.':mute', self::MUTE_SECONDS);
+
+                throw new TrucoException('Muitas mensagens seguidas: ficas sem falar durante '.self::MUTE_SECONDS.' s.');
+            }
+
+            $wait = RateLimiter::availableIn($key.':burst');
+            throw new TrucoException("Calma! Espera {$wait} s para mandar outra mensagem.");
+        }
+
+        if ($kind === 'text') {
+            $fingerprint = $key.':last';
+            $last = $this->store()->get($fingerprint);
+            $normalized = Str::lower(preg_replace('/[^\p{L}\p{N}]+/u', '', $body) ?? $body);
+            if ($last === $normalized) {
+                throw new TrucoException('Já mandaste essa mensagem. Diz outra coisa!');
+            }
+            $this->store()->put($fingerprint, $normalized, self::REPEAT_SECONDS);
+        }
+
+        RateLimiter::hit($key.':burst', self::BURST_SECONDS);
+    }
+
     private function clean(string $kind, string $body): string
     {
         if ($kind === 'emoji') {
@@ -107,6 +151,15 @@ class ChatService
         if ($body === '') {
             throw new TrucoException('A mensagem está vazia.');
         }
+
+        // Links não entram na conversa (evita publicidade e burlas).
+        if (preg_match('~(https?://|www\.|\b[\w-]+\.(com|net|org|pt|br|io|xyz|ly|gg|me)\b)~iu', $body)) {
+            throw new TrucoException('Não é possível enviar links na conversa.');
+        }
+
+        // "kkkkkkkkkkkk" passa a "kkkkkk"; "!!!!!!!!!" passa a "!!!!!!".
+        $max = self::MAX_REPEAT;
+        $body = preg_replace('/(.)\1{'.$max.',}/u', str_repeat('$1', $max), $body) ?? $body;
 
         return Str::limit($body, self::MAX_LENGTH, '…');
     }

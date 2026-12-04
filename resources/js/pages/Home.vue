@@ -3,9 +3,11 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AccountBar from '../components/AccountBar.vue';
 
+defineProps({ publicRooms: { type: Array, default: () => [] } });
+
 const page = usePage();
 const user = computed(() => page.props.auth?.user ?? null);
-const form = useForm({ name: page.props.playerName ?? '', bot_level: 'medio' });
+const form = useForm({ name: page.props.playerName ?? '', bot_level: 'medio', bot_talk: true, private: true });
 
 const levels = [
     { value: 'facil', label: 'Fácil', hint: 'Para aprender' },
@@ -73,14 +75,54 @@ function create() {
                 </div>
                 <span v-if="form.errors.bot_level" class="mt-1 block text-sm text-red-300">{{ form.errors.bot_level }}</span>
             </fieldset>
+            <fieldset class="space-y-2">
+                <legend class="text-sm font-semibold text-emerald-100">Opções da sala</legend>
+                <label class="flex cursor-pointer items-start gap-3 rounded-lg bg-emerald-950 px-3 py-2 ring-1 ring-emerald-700">
+                    <input v-model="form.bot_talk" type="checkbox" class="mt-1 rounded border-emerald-700 bg-emerald-950 text-amber-400" />
+                    <span>
+                        <span class="block text-sm font-bold text-emerald-50">Bots falam na mesa</span>
+                        <span class="block text-xs text-emerald-200/70">Provocações e comentários no balão.</span>
+                    </span>
+                </label>
+                <label class="flex cursor-pointer items-start gap-3 rounded-lg bg-emerald-950 px-3 py-2 ring-1 ring-emerald-700">
+                    <input v-model="form.private" type="checkbox" class="mt-1 rounded border-emerald-700 bg-emerald-950 text-amber-400" />
+                    <span>
+                        <span class="block text-sm font-bold text-emerald-50">Sala privada</span>
+                        <span class="block text-xs text-emerald-200/70">Só entra quem tem o link. Desliga para aparecer nas salas abertas.</span>
+                    </span>
+                </label>
+            </fieldset>
             <button
                 type="submit"
                 :disabled="form.processing"
                 class="w-full rounded-lg bg-amber-400 px-4 py-3 font-bold text-amber-950 shadow hover:bg-amber-300 disabled:opacity-50"
             >
-                Criar sala privada
+                {{ form.private ? 'Criar sala privada' : 'Criar sala aberta' }}
             </button>
         </form>
+
+        <section v-if="publicRooms.length" class="mt-8">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-emerald-200/80">Salas abertas</h2>
+            <ul class="mt-2 space-y-2">
+                <li v-for="room in publicRooms" :key="room.code">
+                    <Link
+                        :href="`/s/${room.code}`"
+                        class="flex items-center justify-between gap-3 rounded-xl bg-emerald-900/60 px-4 py-3 ring-1 ring-emerald-700 hover:ring-amber-400"
+                    >
+                        <span>
+                            <span class="block font-bold">Mesa de {{ room.host ?? 'anfitrião' }}</span>
+                            <span class="block text-xs text-emerald-200/70">
+                                {{ room.playing ? 'A decorrer' : 'À espera' }} · {{ room.players }} {{ room.players === 1 ? 'pessoa' : 'pessoas' }} ·
+                                bots {{ room.botLevel.toLowerCase() }}
+                            </span>
+                        </span>
+                        <span class="rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-amber-950">
+                            {{ room.open }} {{ room.open === 1 ? 'lugar' : 'lugares' }}
+                        </span>
+                    </Link>
+                </li>
+            </ul>
+        </section>
 
         <ul class="mt-8 space-y-1 text-sm text-emerald-200/70">
             <li>• Lugares vazios são ocupados por bots quando a partida começa.</li>

@@ -79,6 +79,7 @@ class RoomService
         }
 
         [$room, $roundClosed] = $result;
+        $this->syncPublicList($room);
         $this->afterChange($room, $roundClosed);
 
         return $room;
@@ -111,8 +112,18 @@ class RoomService
     // Sala e lugares
     // ------------------------------------------------------------------
 
-    public function create(string $playerId, string $name, BotLevel $botLevel = BotLevel::Medio): array
-    {
+    /**
+     * Cria a sala. O anfitrião escolhe o nível dos bots, se os bots falam e
+     * se a sala é privada (só entra quem tem o link) ou aparece na lista de
+     * salas abertas da página inicial.
+     */
+    public function create(
+        string $playerId,
+        string $name,
+        BotLevel $botLevel = BotLevel::Medio,
+        bool $botTalk = true,
+        bool $private = true,
+    ): array {
         do {
             $code = strtoupper(Str::random(6));
         } while ($this->find($code) !== null);
@@ -123,12 +134,114 @@ class RoomService
             'seats' => [0 => $this->human($playerId, $name), 1 => null, 2 => null, 3 => null],
             'game' => null,
             'botLevel' => $botLevel->value,
+            'options' => ['botTalk' => $botTalk, 'private' => $private],
             'version' => 1,
             'saved' => false,
         ];
         $this->save($room);
+        $this->syncPublicList($room);
 
         return $room;
+    }
+
+    /** Opções da sala (salas antigas, sem opções, ficam privadas e com falas). */
+    public static function options(array $room): array
+    {
+        return [
+            'botTalk' => (bool) ($room['options']['botTalk'] ?? true),
+            'private' => (bool) ($room['options']['private'] ?? true),
+        ];
+    }
+
+    /**
+     * O anfitrião muda as opções da sala. As falas podem ligar-se e
+     * desligar-se a qualquer momento; o nível dos bots só fora de uma partida.
+     */
+    public function updateOptions(string $code, string $playerId, ?BotLevel $level, ?bool $botTalk, ?bool $private): array
+    {
+        return $this->mutate($code, function (array &$room) use ($playerId, $level, $botTalk, $private) {
+            if ($room['hostId'] !== $playerId) {
+                throw new TrucoException('Só o anfitrião pode mudar as opções da sala.');
+            }
+
+            $playing = $room['game'] !== null && $room['game']['status'] === 'playing';
+            if ($level !== null && $level->value !== self::botLevel($room)->value) {
+                if ($playing) {
+                    throw new TrucoException('O nível dos bots só muda entre partidas.');
+                }
+                $room['botLevel'] = $level->value;
+            }
+
+            $room['options'] = [
+                'botTalk' => $botTalk ?? self::options($room)['botTalk'],
+                'private' => $private ?? self::options($room)['private'],
+            ];
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Salas abertas (não privadas), listadas na página inicial
+    // ------------------------------------------------------------------
+
+    private const PUBLIC_KEY = 'truco:public-rooms';
+
+    /** Mantém a lista de salas abertas: entra quando é pública, sai quando fica privada. */
+    private function syncPublicList(array $room): void
+    {
+        $public = ! self::options($room)['private'];
+        $codes = $this->store()->get(self::PUBLIC_KEY, []);
+        $listed = in_array($room['code'], $codes, true);
+
+        if ($public === $listed) {
+            return;
+        }
+
+        $codes = $public
+            ? array_slice([...$codes, $room['code']], -100)
+            : array_values(array_diff($codes, [$room['code']]));
+        $this->store()->put(self::PUBLIC_KEY, $codes, config('truco.room_ttl'));
+    }
+
+    /**
+     * Salas abertas onde ainda se pode entrar: com lugar livre na sala de
+     * espera, ou com um bot no lugar durante a partida. As mais recentes primeiro.
+     */
+    public function publicRooms(int $limit = 10): array
+    {
+        $list = [];
+        foreach (array_reverse($this->store()->get(self::PUBLIC_KEY, [])) as $code) {
+            $room = $this->find($code);
+            if ($room === null || self::options($room)['private']) {
+                continue;
+            }
+
+            $waiting = $room['game'] === null;
+            if (! $waiting && $room['game']['status'] !== 'playing') {
+                continue;
+            }
+
+            $humans = count(array_filter($room['seats'], fn ($p) => $p !== null && ! $p['bot']));
+            $open = count(array_filter($room['seats'], fn ($p) => $p === null || $p['bot']));
+            if ($open === 0) {
+                continue;
+            }
+
+            $host = collect($room['seats'])->first(fn ($p) => $p !== null && ! $p['bot'] && $p['id'] === $room['hostId']);
+            $list[] = [
+                'code' => $room['code'],
+                'host' => $host['name'] ?? null,
+                'players' => $humans,
+                'open' => $open,
+                'playing' => ! $waiting,
+                'botLevel' => self::botLevel($room)->label(),
+            ];
+
+            if (count($list) >= $limit) {
+                break;
+            }
+        }
+
+        return $list;
     }
 
     private function human(string $playerId, string $name): array
@@ -184,6 +297,7 @@ class RoomService
                 }
                 $room['seats'][$mine]['away'] = false;
                 $room['seats'][$mine]['name'] = $name;
+                unset($room['seats'][$mine]['awayReason']);
 
                 return;
             }
@@ -228,6 +342,7 @@ class RoomService
                 return false;
             }
             $room['seats'][$seat]['away'] = true;
+            $room['seats'][$seat]['awayReason'] = 'left';
         });
     }
 
@@ -240,7 +355,24 @@ class RoomService
                 return false;
             }
             $room['seats'][$seat]['away'] = false;
+            unset($room['seats'][$seat]['awayReason']);
         });
+    }
+
+    /**
+     * Reconexão automática: quem ficou ausente por ter perdido a ligação (e não
+     * por ter carregado em "Sair") retoma o lugar assim que a mesa volta a
+     * pedir o estado. O bot que jogava por ele devolve-lhe o lugar.
+     */
+    public function returnIfDisconnected(string $code, string $playerId): void
+    {
+        $room = $this->find($code);
+        $seat = $room === null ? null : $this->seatOf($room, $playerId);
+        if ($seat === null || ($room['seats'][$seat]['awayReason'] ?? null) !== 'absent') {
+            return;
+        }
+
+        $this->rejoin($code, $playerId);
     }
 
     private function firstHumanId(array $room): ?string
@@ -322,6 +454,7 @@ class RoomService
             }
             foreach ($absent as $seat) {
                 $room['seats'][$seat]['away'] = true;
+                $room['seats'][$seat]['awayReason'] = 'absent';
             }
         });
     }
@@ -473,7 +606,8 @@ class RoomService
      */
     private function queueTalk(array $room, array $before, int $seat, string $action): void
     {
-        if (! config('truco.bot_talk')) {
+        // Desligado no servidor (TRUCO_BOT_TALK) ou pelo anfitrião nas opções da sala.
+        if (! config('truco.bot_talk') || ! self::options($room)['botTalk']) {
             return;
         }
 
@@ -546,6 +680,7 @@ class RoomService
             'version' => $room['version'],
             'isHost' => $playerId !== null && $room['hostId'] === $playerId,
             'botLevel' => ['value' => self::botLevel($room)->value, 'label' => self::botLevel($room)->label()],
+            'options' => self::options($room),
             'mySeat' => $mySeat,
             'seats' => array_map(fn ($p) => $p === null ? null : [
                 'name' => $p['name'],
