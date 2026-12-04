@@ -11,7 +11,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -211,24 +210,6 @@ class RoomController extends Controller
     private function view(array $room, ?string $playerId): array
     {
         return [...$this->rooms->view($room, $playerId), 'chat' => $this->chat->messages($room['code'])];
-    }
-
-    /** Nome à mesa: o da conta, se houver sessão iniciada; senão o escrito pelo convidado. */
-    private function rememberName(Request $request): string
-    {
-        if ($request->user() !== null) {
-            return $request->user()->name;
-        }
-
-        $name = $request->validate(['name' => ['required', 'string', 'max:20']])['name'];
-        // Sem caracteres invisíveis nem espaços a mais, para ninguém se fazer passar por outro.
-        $name = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\p{Cc}\p{Cf}]/u', '', $name) ?? '') ?? '');
-        if ($name === '') {
-            throw ValidationException::withMessages(['name' => 'Escolhe um nome.']);
-        }
-        $request->session()->put('player_name', $name);
-
-        return $name;
     }
 
     private function attempt(callable $callback, string $code): RedirectResponse

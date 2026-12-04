@@ -19,9 +19,19 @@ const levels = [
     { value: 'dificil', label: 'Difícil', hint: 'Faz contas e blefa' },
 ];
 
+const queueForm = useForm({ name: '' });
+
 function create() {
     form.post('/salas');
 }
+
+// "Jogar agora": entra na fila automática com o mesmo nome.
+function playNow() {
+    queueForm.name = form.name;
+    queueForm.post('/fila');
+}
+
+const nameError = computed(() => form.errors.name ?? queueForm.errors.name);
 </script>
 
 <template>
@@ -31,7 +41,7 @@ function create() {
         <div class="mb-8 mt-10 text-center">
             <p class="text-5xl">🃏</p>
             <h1 class="mt-3 text-4xl font-black tracking-tight text-amber-300">Truco Paulista</h1>
-            <p class="mt-2 text-emerald-200/80">Mesa 2 contra 2 com amigos ou bots. Cria uma sala e partilha o link.</p>
+            <p class="mt-2 text-emerald-200/80">Mesa 2 contra 2 com amigos ou bots. Joga já com quem estiver online, ou cria uma sala e partilha o link.</p>
         </div>
 
         <div v-if="page.props.flash?.success" class="mb-4 rounded-lg bg-emerald-500/20 px-4 py-3 text-sm text-emerald-100">
@@ -41,7 +51,7 @@ function create() {
             {{ page.props.flash.error }}
         </div>
 
-        <form class="space-y-4 rounded-2xl bg-emerald-900/60 p-6 shadow-xl ring-1 ring-emerald-700" @submit.prevent="create">
+        <section class="mb-6 space-y-4 rounded-2xl bg-emerald-900/60 p-6 shadow-xl ring-1 ring-emerald-700">
             <p v-if="user" class="text-sm text-emerald-100">
                 Vais jogar como <b class="text-amber-300">{{ user.name }}</b>. A partida conta para o ranking.
             </p>
@@ -54,11 +64,26 @@ function create() {
                     class="mt-1 w-full rounded-lg border-0 bg-emerald-950 px-3 py-2 text-white ring-1 ring-emerald-700 focus:ring-2 focus:ring-amber-400"
                     placeholder="Ex.: Gabriel"
                 />
-                <span v-if="form.errors.name" class="mt-1 block text-sm text-red-300">{{ form.errors.name }}</span>
+                <span v-if="nameError" class="mt-1 block text-sm text-red-300">{{ nameError }}</span>
                 <span class="mt-1 block text-xs text-emerald-200/70">
                     A jogar como convidado. <Link href="/criar-conta" class="text-amber-300 underline">Cria uma conta</Link> para entrar no ranking.
                 </span>
             </label>
+            <button
+                type="button"
+                :disabled="queueForm.processing"
+                class="w-full rounded-lg bg-amber-400 px-4 py-4 text-lg font-black text-amber-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                @click="playNow"
+            >
+                ⚡ Jogar agora
+            </button>
+            <p class="text-center text-xs text-emerald-200/70">
+                Juntamos-te a pessoas com pontos parecidos. Se em 30 s não houver gente suficiente, os bots completam a mesa.
+            </p>
+        </section>
+
+        <form class="space-y-4 rounded-2xl bg-emerald-900/60 p-6 shadow-xl ring-1 ring-emerald-700" @submit.prevent="create">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-emerald-200/80">Ou cria a tua sala</h2>
             <fieldset>
                 <legend class="text-sm font-semibold text-emerald-100">Nível dos bots</legend>
                 <div class="mt-1 grid grid-cols-3 gap-2">
@@ -99,7 +124,7 @@ function create() {
             <button
                 type="submit"
                 :disabled="form.processing"
-                class="w-full rounded-lg bg-amber-400 px-4 py-3 font-bold text-amber-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                class="w-full rounded-lg bg-emerald-700 px-4 py-3 font-bold text-white shadow ring-1 ring-emerald-500 hover:bg-emerald-600 disabled:opacity-50"
             >
                 {{ form.private ? 'Criar sala privada' : 'Criar sala aberta' }}
             </button>

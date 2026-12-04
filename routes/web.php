@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\QueueController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\RoomController;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +26,12 @@ Route::middleware('guest')->group(function () {
     Route::post('/redefinir-palavra-passe', [PasswordResetController::class, 'reset'])->middleware('throttle:contas')->name('password.update');
 });
 Route::post('/sair', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
+
+// Fila automática ("Jogar agora").
+Route::get('/fila', [QueueController::class, 'show'])->name('queue.show');
+Route::post('/fila', [QueueController::class, 'join'])->middleware('throttle:fila')->name('queue.join');
+Route::get('/fila/estado', [QueueController::class, 'state'])->middleware('throttle:estado')->name('queue.state');
+Route::delete('/fila', [QueueController::class, 'leave'])->middleware('throttle:fila')->name('queue.leave');
 
 Route::post('/salas', [RoomController::class, 'store'])->middleware('throttle:salas')->name('rooms.store');
 

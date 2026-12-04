@@ -48,6 +48,9 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(60)->by('salas-ip:'.$request->ip()),
         ]);
 
+        // Entrar e sair da fila automática.
+        RateLimiter::for('fila', fn (Request $request) => Limit::perMinute(20)->by('fila:'.$player($request)));
+
         // Entrar, trocar de lugar, sair, voltar, começar e mudar opções.
         RateLimiter::for('mesa', fn (Request $request) => Limit::perMinute(40)->by('mesa:'.$player($request)));
 

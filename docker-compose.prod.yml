@@ -101,6 +101,21 @@ services:
       <<: *env
       AUTORUN_ENABLED: "false"
 
+  # Tarefas agendadas: emparelhamento da fila automática ("Jogar agora") a cada 2 s.
+  scheduler:
+    <<: *app
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["php", "artisan", "schedule:work"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-schedule"]
+      start_period: 10s
+    environment:
+      <<: *env
+      AUTORUN_ENABLED: "false"
+
   # Tempo real (WebSockets). Os browsers ligam-se por wss://REVERB_PUBLIC_HOST (porta 443).
   reverb:
     <<: *app
