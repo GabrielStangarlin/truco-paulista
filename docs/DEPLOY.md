@@ -8,6 +8,7 @@ Guia curto para pôr o jogo online numa VPS da Hostinger com o Coolify. Tudo cor
 |---|---|---|
 | `app` | Site (Nginx + PHP 8.3). No arranque corre as migrações e as caches | 8080 |
 | `queue` | Jogadas dos bots e emails | — |
+| `scheduler` | Tarefas agendadas: junta as pessoas da fila automática ("Jogar agora") a cada 2 s | — |
 | `reverb` | Tempo real (WebSockets) | 8000 |
 | `mysql` | Contas, ranking e histórico | — |
 | `redis` | Mesas ativas, cache, sessões e fila | — |
@@ -65,11 +66,12 @@ Sem email configurado, o jogo funciona na mesma; só a recuperação de palavra-
 ## 4. Deploy
 
 1. Carrega em **Deploy** e acompanha o registo. O primeiro demora mais (descarrega imagens e compila tudo).
-2. Quando os 5 serviços estiverem verdes, abre `https://truco.exemplo.com`.
+2. Quando os 6 serviços estiverem verdes, abre `https://truco.exemplo.com`.
 3. Teste rápido:
    - Cria uma sala e começa contra bots: se os bots jogam, a **fila** está bem.
    - Abre a mesma sala noutro browser: se a jogada aparece logo no outro, o **Reverb** está bem. (Se demorar uns segundos, o WebSocket falhou e a mesa está a usar a atualização periódica: revê `REVERB_PUBLIC_HOST` e o domínio do serviço `reverb`.)
    - Cria uma conta e pede "Esqueci-me": confirma que o email chega.
+   - Carrega em **Jogar agora** em dois browsers: ao fim de 30 s entram os dois na mesma mesa, com bots nos lugares que faltam.
 
 ### Deploys automáticos
 
@@ -90,6 +92,7 @@ Em **Configuration → General**, ativa **Auto Deploy**. Com o repositório púb
 |---|---|
 | Página abre mas sem estilos | `APP_URL` com `http://` em vez de `https://` |
 | Bots não jogam | Serviço `queue` parado: vê os logs dele |
+| "Jogar agora" demora mais do que 30 s | Serviço `scheduler` parado (a fila só anda quando o ecrã de procura pergunta o estado) |
 | Jogadas só aparecem passados segundos | WebSocket sem ligação: `REVERB_PUBLIC_HOST` errado, falta o domínio no serviço `reverb`, ou não foi marcado como Build Variable |
 | Erro 419 ao submeter formulários | `APP_URL` não coincide com o domínio aberto no browser |
 | "Demasiados pedidos" ao jogar | Limites em `AppServiceProvider::configureRateLimiting()` |

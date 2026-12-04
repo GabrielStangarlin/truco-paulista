@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  * - Só conta para o ranking quem estava sentado quando a partida começou.
  *   Quem entra a meio fica com a partida no histórico, mas sem pontos.
  *   Quem sai a meio continua responsável pelo resultado (o bot joga por ele).
+ * - Nas partidas da fila automática, quem sai a meio e não volta conta
+ *   como derrota no ranking, mesmo que o bot ganhe por ele.
  */
 class RankingService
 {
@@ -119,7 +121,9 @@ class RankingService
                 if ($user !== null) {
                     $k = $hasAccount(1 - $team) ? self::K_ACCOUNTS : self::K_BOTS;
                     $expected = self::expected($teamStrength($team), $teamStrength(1 - $team));
-                    $change = (int) round($k * (($won ? 1 : 0) - $expected));
+                    // Na fila, quem saiu a meio e não voltou conta como derrota, mesmo que o bot ganhe.
+                    $abandoned = RoomService::origin($room) === 'fila' && ($player['awayReason'] ?? null) === 'left';
+                    $change = (int) round($k * (($won && ! $abandoned ? 1 : 0) - $expected));
                     $before = $user->rating;
                     $after = max(self::FLOOR, $before + $change);
                     $change = $after - $before;
