@@ -5,9 +5,11 @@ namespace App\Truco;
 use App\Events\ChatMessageSent;
 use App\Events\RoomUpdated;
 use App\Jobs\BotTurn;
+use App\Progression\ProgressionService;
 use App\Ranking\RankingService;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Random\Randomizer;
 
@@ -25,6 +27,7 @@ class RoomService
         private readonly Bot $bot = new Bot,
         private readonly BotTalk $talk = new BotTalk,
         private readonly ?RankingService $ranking = null,
+        private readonly ?ProgressionService $progression = null,
     ) {}
 
     private function store(): Repository
@@ -512,6 +515,13 @@ class RoomService
             $room['startSeats'] = array_map(fn ($p) => $p['id'], $room['seats']);
             $room['trucos'] = array_fill(0, TrucoGame::SEATS, 0);
             $room['ratingChanges'] = null;
+
+            // Para a progressão: em quantas mãos cada lugar estava na mesa e o que cada equipa fez.
+            $room['tally'] = [
+                'present' => array_fill(0, TrucoGame::SEATS, 0),
+                'teams' => [ProgressionService::emptyTeamTally(), ProgressionService::emptyTeamTally()],
+            ];
+            $room['progress'] = null;
         });
     }
 
@@ -535,6 +545,7 @@ class RoomService
             $game->apply($seat, $action, $card);
             $room['game'] = $game->toArray();
             $this->countTruco($room, $seat, $action);
+            $this->tallyHand($room, $before);
             $this->queueTalk($room, $before, $seat, $action);
         });
     }
@@ -586,6 +597,7 @@ class RoomService
             $game->apply($seat, $move['action'], $move['card'] ?? null);
             $room['game'] = $game->toArray();
             $this->countTruco($room, $seat, $move['action']);
+            $this->tallyHand($room, $before);
             $this->queueTalk($room, $before, $seat, $move['action']);
         });
     }
@@ -652,14 +664,68 @@ class RoomService
         }
     }
 
-    /** Partida terminada: guarda o histórico e atualiza o ranking das contas sentadas. */
+    /**
+     * Quando uma mão acaba, soma o que aconteceu: quem estava na mesa e, para a
+     * equipa que ganhou, mãos, trucos, mão de onze, mão de ferro e o maior
+     * valor ganho. Só conta, não muda nenhuma regra.
+     */
+    private function tallyHand(array &$room, array $before): void
+    {
+        $game = $room['game'];
+        $last = $game['lastHand'];
+        if (! isset($room['tally']) || $last === null || ($before['lastHand']['number'] ?? null) === $last['number']) {
+            return;
+        }
+
+        foreach ($room['seats'] as $seat => $player) {
+            if ($player !== null && ! self::botControlled($player)) {
+                $room['tally']['present'][$seat]++;
+            }
+        }
+
+        $hand = $before['hand'];
+        $winner = $last['winnerTeam'];
+        if ($winner !== null) {
+            $team = &$room['tally']['teams'][$winner];
+            $team['handsWon']++;
+            // Truco ganho: o adversário correu do pedido, ou a mão valia 3+ por truco (não por ser mão de onze).
+            if ($last['reason'] === 'run' || ($last['points'] >= 3 && $hand['eleven'] === null)) {
+                $team['trucosWon']++;
+            }
+            if ($hand['eleven'] !== null && $hand['eleven']['team'] === $winner && $last['reason'] !== 'eleven_run') {
+                $team['elevenWon']++;
+            }
+            if ($hand['iron']) {
+                $team['ironWon']++;
+            }
+            $team['bestValue'] = max($team['bestValue'], $last['points']);
+            unset($team);
+        }
+
+        // Virada: em algum momento a equipa esteve a 0 com o adversário a 10 ou mais.
+        foreach ([0, 1] as $t) {
+            if ($game['score'][$t] === 0 && $game['score'][1 - $t] >= 10) {
+                $room['tally']['teams'][$t]['zeroVsTen'] = true;
+            }
+        }
+    }
+
+    /** Partida terminada: guarda o histórico, atualiza o ranking e dá XP às contas sentadas. */
     private function persistIfFinished(array &$room): void
     {
         if ($room['game'] === null || $room['game']['status'] !== 'finished' || $room['saved']) {
             return;
         }
 
-        $room['ratingChanges'] = ($this->ranking ?? app(RankingService::class))->record($room);
+        [$changes, $progress] = DB::transaction(function () use ($room) {
+            $saved = ($this->ranking ?? app(RankingService::class))->recordMatch($room);
+            $progress = ($this->progression ?? app(ProgressionService::class))->record($room, $saved['match']);
+
+            return [$saved['changes'], $progress];
+        });
+
+        $room['ratingChanges'] = $changes;
+        $room['progress'] = $progress;
         $room['saved'] = true;
     }
 
@@ -725,6 +791,8 @@ class RoomService
             'iron' => $h['iron'],
             'cardCounts' => array_map('count', $h['hands']),
             'ratingChanges' => $g['status'] === 'finished' ? ($room['ratingChanges'] ?? null) : null,
+            // XP, nível, missões e conquistas ganhas: só as de quem está a ver.
+            'progress' => $g['status'] === 'finished' && $mySeat !== null ? ($room['progress'][$mySeat] ?? null) : null,
             'myCards' => $mySeat === null ? [] : array_values($h['hands'][$mySeat]),
             'partnerCards' => $showPartner ? array_values($h['hands'][$partner]) : null,
             'actions' => $mySeat === null || $view['away'] ? [] : $game->availableActions($mySeat),

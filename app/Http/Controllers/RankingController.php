@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MatchPlayer;
 use App\Models\User;
+use App\Progression\ProgressionService;
 use App\Ranking\RankingService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -12,7 +13,10 @@ use Inertia\Response;
 /** Tabela do ranking e perfil público de cada jogador. */
 class RankingController extends Controller
 {
-    public function __construct(private readonly RankingService $ranking) {}
+    public function __construct(
+        private readonly RankingService $ranking,
+        private readonly ProgressionService $progression,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -71,6 +75,7 @@ class RankingController extends Controller
                     'opponents' => $others->where('team', '!=', $seat->team)->values()->map($name),
                     'trucos' => $seat->trucos_called,
                     'ratingChange' => $seat->ratingChange(),
+                    'xp' => $seat->xp,
                 ];
             });
 
@@ -82,7 +87,9 @@ class RankingController extends Controller
                 'ratingPeak' => $user->rating_peak,
                 'position' => $this->ranking->position($user),
                 'since' => $user->created_at->toIso8601String(),
+                'level' => ProgressionService::levelInfo($user->xp),
             ],
+            'achievements' => $this->progression->achievementsOf($user),
             'stats' => $this->ranking->stats($user),
             'history' => $history,
         ]);

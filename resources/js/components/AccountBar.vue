@@ -17,8 +17,19 @@ function logout() {
         <div class="flex flex-wrap items-center gap-2">
             <Link href="/ranking" class="rounded-full bg-black/30 px-3 py-1 ring-1 ring-emerald-700 hover:bg-black/50">🏆 Ranking</Link>
             <template v-if="user">
-                <Link :href="`/jogadores/${user.id}`" class="rounded-full bg-black/30 px-3 py-1 ring-1 ring-emerald-700 hover:bg-black/50">
-                    {{ user.name }} · <span class="font-bold text-amber-300">{{ user.rating }}</span>
+                <Link
+                    :href="`/jogadores/${user.id}`"
+                    class="flex items-center gap-2 rounded-full bg-black/30 px-3 py-1 ring-1 ring-emerald-700 hover:bg-black/50"
+                    :title="user.level ? `${user.level.title} · ${user.level.current} de ${user.level.needed} XP para o nível ${user.level.level + 1}` : ''"
+                >
+                    <span v-if="user.level" class="flex items-center gap-1">
+                        <span class="rounded-full bg-amber-400 px-1.5 text-xs font-black text-amber-950">Nv {{ user.level.level }}</span>
+                        <!-- Barra de XP até ao próximo nível -->
+                        <span class="hidden h-1.5 w-12 overflow-hidden rounded-full bg-emerald-950 sm:block">
+                            <span class="block h-full bg-amber-400" :style="{ width: `${user.level.percent}%` }"></span>
+                        </span>
+                    </span>
+                    <span>{{ user.name }} · <span class="font-bold text-amber-300">{{ user.rating }}</span></span>
                 </Link>
                 <button class="text-emerald-200/80 underline hover:text-white" @click="logout">Sair da conta</button>
             </template>

@@ -72,6 +72,17 @@ class RankingService
      */
     public function record(array $room): array
     {
+        return $this->recordMatch($room)['changes'];
+    }
+
+    /**
+     * O mesmo que record(), devolvendo também a partida gravada (a
+     * progressão precisa dela para ligar o XP à partida).
+     *
+     * @return array{match: TrucoMatch, changes: array<int, ?int>}
+     */
+    public function recordMatch(array $room): array
+    {
         $game = $room['game'];
 
         return DB::transaction(function () use ($room, $game) {
@@ -148,7 +159,7 @@ class RankingService
                 $changes[$seat] = $change;
             }
 
-            return $changes;
+            return ['match' => $match, 'changes' => $changes];
         });
     }
 
