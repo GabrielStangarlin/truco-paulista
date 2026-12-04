@@ -890,7 +890,17 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                 <p v-else-if="seated && !page.props.auth?.user" class="text-sm text-emerald-200/80">
                     <a href="/criar-conta" class="text-amber-300 underline">Cria uma conta</a> para as próximas partidas contarem para o ranking.
                 </p>
-                <button v-if="state.isHost" class="mt-2 rounded-lg bg-amber-400 px-6 py-2 font-bold text-amber-950" @click="start">Jogar outra</button>
+                <div class="mt-2 flex flex-wrap justify-center gap-2">
+                    <button v-if="state.isHost" class="rounded-lg bg-amber-400 px-6 py-2 font-bold text-amber-950" @click="start">Jogar outra</button>
+                    <!-- Partidas da fila: voltar a procurar com outras pessoas -->
+                    <button
+                        v-if="seated && state.origin === 'fila'"
+                        class="rounded-lg bg-emerald-700 px-6 py-2 font-bold text-white ring-1 ring-emerald-500"
+                        @click="router.post('/fila')"
+                    >
+                        Procurar nova partida
+                    </button>
+                </div>
             </div>
         </section>
 

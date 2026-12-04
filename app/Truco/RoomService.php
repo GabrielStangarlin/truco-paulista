@@ -5,6 +5,7 @@ namespace App\Truco;
 use App\Events\ChatMessageSent;
 use App\Events\RoomUpdated;
 use App\Jobs\BotTurn;
+use App\Matchmaking\MatchmakingService;
 use App\Ranking\RankingService;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
@@ -142,6 +143,51 @@ class RoomService
         $this->syncPublicList($room);
 
         return $room;
+    }
+
+    /**
+     * Sala criada pela fila automática: as pessoas já vêm sentadas (lugares a
+     * null ficam para bots) e a partida começa logo. É privada e fica marcada
+     * com a origem "fila" (para o ranking e o castigo de quem sai).
+     *
+     * @param  array<int, ?array{id: string, name: string}>  $seats
+     */
+    public function createFromQueue(array $seats, BotLevel $botLevel): array
+    {
+        do {
+            $code = strtoupper(Str::random(6));
+        } while ($this->find($code) !== null);
+
+        $hostId = null;
+        $taken = [];
+        foreach (range(0, TrucoGame::SEATS - 1) as $seat) {
+            $player = $seats[$seat] ?? null;
+            $taken[$seat] = $player === null ? null : $this->human($player['id'], $player['name']);
+            $hostId ??= $player['id'] ?? null;
+        }
+        if ($hostId === null) {
+            throw new TrucoException('A fila precisa de pelo menos uma pessoa.');
+        }
+
+        $this->save([
+            'code' => $code,
+            'hostId' => $hostId,
+            'seats' => $taken,
+            'game' => null,
+            'botLevel' => $botLevel->value,
+            'options' => ['botTalk' => true, 'private' => true],
+            'origin' => 'fila',
+            'version' => 1,
+            'saved' => false,
+        ]);
+
+        return $this->start($code, $hostId);
+    }
+
+    /** De onde veio a sala: "fila" (Jogar agora) ou "sala" (criada por alguém). */
+    public static function origin(array $room): string
+    {
+        return $room['origin'] ?? 'sala';
     }
 
     /** Opções da sala (salas antigas, sem opções, ficam privadas e com falas). */
@@ -343,6 +389,12 @@ class RoomService
             }
             $room['seats'][$seat]['away'] = true;
             $room['seats'][$seat]['awayReason'] = 'left';
+
+            // Sair a meio de uma partida da fila: espera antes de voltar a procurar.
+            if (self::origin($room) === 'fila' && $room['game']['status'] === 'playing') {
+                $penalty = (int) config('truco.queue_leave_penalty');
+                $this->store()->put(MatchmakingService::penaltyKey($playerId), now()->getTimestamp() + $penalty, $penalty);
+            }
         });
     }
 
@@ -681,6 +733,7 @@ class RoomService
             'isHost' => $playerId !== null && $room['hostId'] === $playerId,
             'botLevel' => ['value' => self::botLevel($room)->value, 'label' => self::botLevel($room)->label()],
             'options' => self::options($room),
+            'origin' => self::origin($room),
             'mySeat' => $mySeat,
             'seats' => array_map(fn ($p) => $p === null ? null : [
                 'name' => $p['name'],

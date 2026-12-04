@@ -21,4 +21,13 @@ return [
 
     // Pausa mínima entre falas de bots na mesma sala (segundos). O fim da partida fala sempre.
     'bot_talk_cooldown' => (int) env('TRUCO_BOT_TALK_COOLDOWN', 6),
+
+    // Fila automática ("Jogar agora"): segundos de espera até completar a mesa com bots.
+    'queue_fill_after' => (int) env('TRUCO_QUEUE_FILL_AFTER', 30),
+
+    // Quem deixa de perguntar o estado da fila (fechou a página) sai dela ao fim de X segundos.
+    'queue_expire' => (int) env('TRUCO_QUEUE_EXPIRE', 15),
+
+    // Quem sai a meio de uma partida da fila espera X segundos antes de voltar a procurar.
+    'queue_leave_penalty' => (int) env('TRUCO_QUEUE_LEAVE_PENALTY', 120),
 ];
