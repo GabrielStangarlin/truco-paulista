@@ -10,12 +10,12 @@ class MatchPlayer extends Model
 {
     protected $fillable = [
         'truco_match_id', 'user_id', 'seat', 'team', 'name', 'is_bot', 'won', 'rated',
-        'trucos_called', 'rating_before', 'rating_after',
+        'trucos_called', 'rating_before', 'rating_after', 'stats', 'xp',
     ];
 
     protected function casts(): array
     {
-        return ['is_bot' => 'boolean', 'won' => 'boolean', 'rated' => 'boolean'];
+        return ['is_bot' => 'boolean', 'won' => 'boolean', 'rated' => 'boolean', 'stats' => 'array'];
     }
 
     public function match(): BelongsTo

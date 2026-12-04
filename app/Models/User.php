@@ -19,7 +19,7 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     /** Valores iguais aos da base de dados, para contas acabadas de criar. */
-    protected $attributes = ['rating' => 1000, 'rating_peak' => 1000, 'rated_matches' => 0];
+    protected $attributes = ['rating' => 1000, 'rating_peak' => 1000, 'rated_matches' => 0, 'xp' => 0, 'level' => 1];
 
     /**
      * Get the attributes that should be cast.
@@ -31,6 +31,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'progress' => 'array',
         ];
     }
 
@@ -38,6 +39,18 @@ class User extends Authenticatable
     public function matchSeats(): HasMany
     {
         return $this->hasMany(MatchPlayer::class);
+    }
+
+    /** Conquistas desbloqueadas. */
+    public function achievements(): HasMany
+    {
+        return $this->hasMany(UserAchievement::class);
+    }
+
+    /** Missões diárias (de hoje e dos últimos dias). */
+    public function missions(): HasMany
+    {
+        return $this->hasMany(UserMission::class);
     }
 
     /** Id de jogador usado nas mesas: o mesmo em qualquer browser onde a conta entre. */

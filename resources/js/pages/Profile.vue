@@ -2,7 +2,11 @@
 import { Head, Link } from '@inertiajs/vue3';
 import AccountBar from '../components/AccountBar.vue';
 
-defineProps({ player: Object, stats: Object, history: Array });
+import { computed } from 'vue';
+
+const props = defineProps({ player: Object, stats: Object, history: Array, achievements: { type: Array, default: () => [] } });
+
+const unlockedCount = computed(() => props.achievements.filter((a) => a.unlockedAt).length);
 
 const dateFormat = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -23,6 +27,20 @@ function since(iso) {
         <section class="mt-8 text-center">
             <h1 class="text-3xl font-black text-amber-300">{{ player.name }}</h1>
             <p class="mt-1 text-sm text-emerald-200/80">Joga desde {{ since(player.since) }}</p>
+        </section>
+
+        <!-- Nível e barra de XP -->
+        <section v-if="player.level" class="mt-6 rounded-xl bg-emerald-900/60 p-4 ring-1 ring-emerald-700">
+            <div class="flex items-baseline justify-between gap-2">
+                <p class="text-lg font-black">
+                    Nível {{ player.level.level }} · <span class="text-amber-300">{{ player.level.title }}</span>
+                </p>
+                <p class="text-xs text-emerald-200/70">{{ player.level.xp }} XP no total</p>
+            </div>
+            <div class="mt-2 h-2 overflow-hidden rounded-full bg-emerald-950">
+                <div class="h-full bg-amber-400" :style="{ width: `${player.level.percent}%` }"></div>
+            </div>
+            <p class="mt-1 text-xs text-emerald-200/70">{{ player.level.current }} de {{ player.level.needed }} XP para o nível {{ player.level.level + 1 }}</p>
         </section>
 
         <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -48,6 +66,20 @@ function since(iso) {
             </div>
         </div>
 
+        <h2 class="mt-8 text-lg font-bold">Conquistas <span class="text-sm font-normal text-emerald-200/70">{{ unlockedCount }} de {{ achievements.length }}</span></h2>
+        <ul class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <li
+                v-for="a in achievements"
+                :key="a.key"
+                :class="['rounded-xl p-3 ring-1', a.unlockedAt ? 'bg-amber-400/10 ring-amber-400/40' : 'bg-emerald-950/60 opacity-50 ring-emerald-800']"
+                :title="a.unlockedAt ? `Desbloqueada a ${formatDate(a.unlockedAt)}` : 'Ainda por desbloquear'"
+            >
+                <p class="text-2xl" :class="a.unlockedAt ? '' : 'grayscale'">{{ a.icon }}</p>
+                <p class="mt-1 text-sm font-bold">{{ a.name }}</p>
+                <p class="text-xs text-emerald-200/70">{{ a.description }}</p>
+            </li>
+        </ul>
+
         <h2 class="mt-8 text-lg font-bold">Últimas partidas</h2>
         <ul class="mt-2 space-y-2">
             <li
@@ -64,6 +96,7 @@ function since(iso) {
                             {{ m.ratingChange >= 0 ? '+' : '' }}{{ m.ratingChange }} pts
                         </span>
                         <span v-else class="text-emerald-200/60" title="Entrou a meio da partida">não contou</span>
+                        <span v-if="m.xp" class="ml-2 text-amber-300">+{{ m.xp }} XP</span>
                     </p>
                 </div>
                 <p class="mt-1 text-sm text-emerald-100/80">

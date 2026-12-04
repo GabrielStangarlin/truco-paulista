@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Progression\ProgressionService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -39,7 +40,11 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'playerName' => fn () => $request->session()->get('player_name'),
             'auth' => fn () => [
-                'user' => $request->user()?->only(['id', 'name', 'rating']),
+                'user' => $request->user() === null ? null : [
+                    ...$request->user()->only(['id', 'name', 'rating']),
+                    // Nível, título e barra de XP para a barra do topo.
+                    'level' => ProgressionService::levelInfo($request->user()->xp),
+                ],
             ],
             'flash' => [
                 'error' => fn () => $request->session()->get('error'),

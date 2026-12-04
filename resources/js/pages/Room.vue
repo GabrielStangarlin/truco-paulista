@@ -27,6 +27,8 @@ const mySeat = computed(() => state.value.mySeat);
 const seated = computed(() => mySeat.value !== null);
 // Pontos de ranking ganhos ou perdidos no fim da partida (só para contas que estavam desde o início).
 const myRatingChange = computed(() => (seated.value ? (game.value?.ratingChanges?.[mySeat.value] ?? null) : null));
+// XP, nível, missões e conquistas ganhas nesta partida (o servidor só envia as de quem está a ver).
+const myProgress = computed(() => (seated.value ? (game.value?.progress ?? null) : null));
 const myTeam = computed(() => (seated.value ? mySeat.value % 2 : 0));
 const shareUrl = computed(() => window.location.origin + `/s/${state.value.code}`);
 const actions = computed(() => game.value?.actions ?? []);
@@ -888,8 +890,25 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                     {{ myRatingChange >= 0 ? '+' : '' }}{{ myRatingChange }} pontos no ranking
                 </p>
                 <p v-else-if="seated && !page.props.auth?.user" class="text-sm text-emerald-200/80">
-                    <a href="/criar-conta" class="text-amber-300 underline">Cria uma conta</a> para as próximas partidas contarem para o ranking.
+                    <a href="/criar-conta" class="text-amber-300 underline">Cria uma conta</a> para as próximas partidas contarem para o ranking e guardares o teu nível.
                 </p>
+                <div v-if="myProgress" class="mx-auto mt-2 max-w-sm rounded-xl bg-black/30 p-3 text-sm ring-1 ring-amber-400/40">
+                    <p class="text-lg font-black text-amber-300">+{{ myProgress.xp }} XP</p>
+                    <p v-if="myProgress.reduced" class="text-xs text-emerald-200/70">XP reduzido: muitas partidas só contra bots hoje ou bots fáceis.</p>
+                    <p v-if="myProgress.levelUp" class="mt-1 font-bold text-amber-200">
+                        ⬆️ Subiste ao nível {{ myProgress.level.level }} · {{ myProgress.level.title }}!
+                    </p>
+                    <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-emerald-950">
+                        <div class="h-full bg-amber-400" :style="{ width: `${myProgress.level.percent}%` }"></div>
+                    </div>
+                    <p class="mt-1 text-xs text-emerald-200/70">
+                        Nível {{ myProgress.level.level }} · {{ myProgress.level.current }}/{{ myProgress.level.needed }} XP
+                    </p>
+                    <p v-for="(m, i) in myProgress.missions" :key="`m${i}`" class="mt-1 text-emerald-100">✅ Missão: {{ m.text }} (+{{ m.xp }} XP)</p>
+                    <p v-for="a in myProgress.achievements" :key="a.key" class="mt-1 text-emerald-100" :title="a.description">
+                        {{ a.icon }} Conquista nova: <b>{{ a.name }}</b>
+                    </p>
+                </div>
                 <div class="mt-2 flex flex-wrap justify-center gap-2">
                     <button v-if="state.isHost" class="rounded-lg bg-amber-400 px-6 py-2 font-bold text-amber-950" @click="start">Jogar outra</button>
                     <!-- Partidas da fila: voltar a procurar com outras pessoas -->

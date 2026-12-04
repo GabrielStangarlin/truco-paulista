@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Progression\ProgressionService;
 use App\Truco\BotLevel;
 use App\Truco\ChatService;
 use App\Truco\RoomService;
@@ -20,10 +21,14 @@ class RoomController extends Controller
         private readonly ChatService $chat,
     ) {}
 
-    public function home(): Response
+    public function home(Request $request, ProgressionService $progression): Response
     {
+        $user = $request->user();
+
         return Inertia::render('Home', [
             'publicRooms' => $this->rooms->publicRooms(),
+            // Missões do dia (criadas na primeira visita do dia). Convidados não têm.
+            'missions' => $user === null ? null : $progression->missionsView($user),
         ]);
     }
 

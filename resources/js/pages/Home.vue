@@ -3,7 +3,11 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AccountBar from '../components/AccountBar.vue';
 
-defineProps({ publicRooms: { type: Array, default: () => [] } });
+defineProps({
+    publicRooms: { type: Array, default: () => [] },
+    // Missões do dia (só contas; null para convidados).
+    missions: { type: Array, default: null },
+});
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user ?? null);
@@ -125,6 +129,32 @@ const nameError = computed(() => form.errors.name ?? queueForm.errors.name);
                 {{ form.private ? 'Criar sala privada' : 'Criar sala aberta' }}
             </button>
         </form>
+
+        <section v-if="missions && missions.length" class="mt-8">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-emerald-200/80">Missões de hoje</h2>
+            <ul class="mt-2 space-y-2">
+                <li
+                    v-for="m in missions"
+                    :key="m.key"
+                    :class="['rounded-xl px-4 py-3 ring-1', m.done ? 'bg-amber-400/10 ring-amber-400/40' : 'bg-emerald-900/60 ring-emerald-700']"
+                >
+                    <div class="flex items-center justify-between gap-3 text-sm">
+                        <span :class="m.done ? 'text-emerald-200/70 line-through' : 'text-emerald-50'">{{ m.done ? '✅ ' : '' }}{{ m.text }}</span>
+                        <span class="shrink-0 font-bold text-amber-300">+{{ m.xp }} XP</span>
+                    </div>
+                    <div class="mt-2 flex items-center gap-2">
+                        <span class="h-1.5 flex-1 overflow-hidden rounded-full bg-emerald-950">
+                            <span class="block h-full bg-amber-400" :style="{ width: `${Math.round((100 * m.progress) / m.target)}%` }"></span>
+                        </span>
+                        <span class="text-xs text-emerald-200/70">{{ m.progress }}/{{ m.target }}</span>
+                    </div>
+                </li>
+            </ul>
+            <p class="mt-2 text-xs text-emerald-200/60">Novas missões todos os dias à meia-noite (hora de Lisboa).</p>
+        </section>
+        <p v-else-if="!user" class="mt-8 rounded-xl bg-emerald-900/60 px-4 py-3 text-center text-sm text-emerald-200/80 ring-1 ring-emerald-700">
+            <Link href="/criar-conta" class="text-amber-300 underline">Cria uma conta</Link> para ganhar XP, subir de nível e fazer missões diárias.
+        </p>
 
         <section v-if="publicRooms.length" class="mt-8">
             <h2 class="text-sm font-semibold uppercase tracking-wide text-emerald-200/80">Salas abertas</h2>
