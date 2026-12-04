@@ -453,6 +453,57 @@ class TrucoGameTest extends TestCase
     }
 
     #[Test]
+    public function depois_do_fim_nao_ha_mais_jogadas(): void
+    {
+        $game = $this->game($this->simpleHands(), score: [10, 4]);
+        $game->apply(0, 'truco');
+        $game->apply(1, 'accept');
+        $this->round($game, [[0, '3o'], [1, '4o'], [2, '5e'], [3, '7e']]);
+        $this->round($game, [[0, '3e'], [1, '4e'], [2, '6o'], [3, '7c']]);
+
+        foreach (range(0, 3) as $seat) {
+            $this->assertSame([], $game->availableActions($seat));
+        }
+        $this->expectException(TrucoException::class);
+        $game->apply(0, 'play', '2o');
+    }
+
+    #[Test]
+    public function nao_se_pode_jogar_a_carta_de_outro_jogador_nem_carta_inventada(): void
+    {
+        $game = $this->game($this->simpleHands());
+
+        foreach (['4o', 'Xx', '', '8o'] as $card) {
+            try {
+                $game->apply(0, 'play', $card);
+                $this->fail("Jogou a carta {$card}");
+            } catch (TrucoException) {
+            }
+        }
+
+        // Nada mudou: a mão continua com 3 cartas e a vez é do mesmo lugar.
+        $this->assertCount(3, $game->hand['hands'][0]);
+        $this->assertSame([0], $game->actingSeats());
+    }
+
+    #[Test]
+    public function quem_nao_foi_pedido_nao_pode_aceitar_nem_correr(): void
+    {
+        $game = $this->game($this->simpleHands());
+        $game->apply(0, 'truco');
+
+        foreach ([[0, 'accept'], [2, 'accept'], [2, 'run'], [0, 'raise']] as [$seat, $action]) {
+            try {
+                $game->apply($seat, $action);
+                $this->fail("O lugar {$seat} fez {$action}");
+            } catch (TrucoException) {
+            }
+        }
+
+        $this->assertNotNull($game->hand['pending']);
+    }
+
+    #[Test]
     public function o_estado_sobrevive_a_serializacao(): void
     {
         $game = $this->game($this->simpleHands());

@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -22,21 +23,58 @@ class RoomController extends Controller
 
     public function home(): Response
     {
-        return Inertia::render('Home');
+        return Inertia::render('Home', [
+            'publicRooms' => $this->rooms->publicRooms(),
+        ]);
     }
 
-    /** Cria uma sala privada e senta quem a criou no lugar 1. O anfitrião escolhe o nível dos bots. */
+    /**
+     * Cria uma sala e senta quem a criou no lugar 1. O anfitrião escolhe o
+     * nível dos bots, se os bots falam e se a sala é privada.
+     */
     public function store(Request $request): RedirectResponse
     {
         $name = $this->rememberName($request);
-        $level = $request->validate(['bot_level' => ['nullable', Rule::enum(BotLevel::class)]])['bot_level'] ?? null;
+        $data = $request->validate([
+            'bot_level' => ['nullable', Rule::enum(BotLevel::class)],
+            'bot_talk' => ['nullable', 'boolean'],
+            'private' => ['nullable', 'boolean'],
+        ]);
+
         $room = $this->rooms->create(
             $request->session()->get('player_id'),
             $name,
-            $level === null ? BotLevel::Medio : BotLevel::from($level),
+            BotLevel::tryFrom($data['bot_level'] ?? '') ?? BotLevel::Medio,
+            (bool) ($data['bot_talk'] ?? true),
+            (bool) ($data['private'] ?? true),
         );
 
         return redirect()->route('rooms.show', $room['code']);
+    }
+
+    /** O anfitrião muda as opções da sala (nível dos bots, falas, sala privada). */
+    public function options(Request $request, string $code): JsonResponse
+    {
+        $data = $request->validate([
+            'bot_level' => ['nullable', Rule::enum(BotLevel::class)],
+            'bot_talk' => ['nullable', 'boolean'],
+            'private' => ['nullable', 'boolean'],
+        ]);
+        $playerId = $request->session()->get('player_id');
+
+        try {
+            $room = $this->rooms->updateOptions(
+                $code,
+                $playerId,
+                isset($data['bot_level']) ? BotLevel::from($data['bot_level']) : null,
+                isset($data['bot_talk']) ? (bool) $data['bot_talk'] : null,
+                isset($data['private']) ? (bool) $data['private'] : null,
+            );
+        } catch (TrucoException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($this->view($room, $playerId));
     }
 
     /** Página da mesa. Quem ainda não está sentado vê o formulário para entrar. */
@@ -119,6 +157,8 @@ class RoomController extends Controller
 
         $playerId = $request->session()->get('player_id');
         $this->rooms->touch($room['code'], $playerId);
+        // Quem perdeu a ligação e voltou retoma o lugar; quem não responde há muito fica ausente.
+        $this->rooms->returnIfDisconnected($room['code'], $playerId);
         $this->rooms->markAbsent($room['code']);
 
         return response()->json($this->view($this->rooms->findOrFail($code), $playerId));
@@ -128,7 +168,9 @@ class RoomController extends Controller
     {
         $data = $request->validate([
             'action' => ['required', Rule::in(['play', 'cover', 'truco', 'accept', 'run', 'raise', 'eleven_play', 'eleven_run'])],
-            'card' => ['nullable', 'string', 'max:3'],
+            // Só códigos de carta do baralho (ex.: "Ae", "4p"); se a carta é mesmo
+            // do jogador e se é a vez dele, quem decide é o motor do jogo.
+            'card' => ['nullable', 'required_if:action,play,cover', 'string', 'regex:/^[4567QJKA23][oecp]$/'],
         ]);
 
         $playerId = $request->session()->get('player_id');
@@ -173,7 +215,12 @@ class RoomController extends Controller
             return $request->user()->name;
         }
 
-        $name = trim($request->validate(['name' => ['required', 'string', 'max:20']])['name']);
+        $name = $request->validate(['name' => ['required', 'string', 'max:20']])['name'];
+        // Sem caracteres invisíveis nem espaços a mais, para ninguém se fazer passar por outro.
+        $name = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\p{Cc}\p{Cf}]/u', '', $name) ?? '') ?? '');
+        if ($name === '') {
+            throw ValidationException::withMessages(['name' => 'Escolhe um nome.']);
+        }
         $request->session()->put('player_name', $name);
 
         return $name;

@@ -185,6 +185,27 @@ function moveTo(seat) {
     router.post(`/s/${state.value.code}/lugar`, { seat }, { onSuccess: () => (state.value = page.props.initialState) });
 }
 
+// Opções da sala (só o anfitrião muda; o servidor confirma).
+const optionsBusy = ref(false);
+const levels = [
+    { value: 'facil', label: 'Fácil' },
+    { value: 'medio', label: 'Médio' },
+    { value: 'dificil', label: 'Difícil' },
+];
+
+async function setOption(changes) {
+    if (optionsBusy.value || !state.value.isHost) return;
+    optionsBusy.value = true;
+    error.value = null;
+    try {
+        const { response, data } = await post(`/s/${state.value.code}/opcoes`, changes);
+        if (response.ok) state.value = data;
+        else error.value = data.message ?? 'Não foi possível mudar as opções.';
+    } finally {
+        optionsBusy.value = false;
+    }
+}
+
 function start() {
     router.post(`/s/${state.value.code}/comecar`, {}, { onSuccess: () => (state.value = page.props.initialState) });
 }
@@ -447,6 +468,16 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                 <button class="rounded-full bg-emerald-900 px-3 py-1 text-xs ring-1 ring-emerald-700 hover:bg-emerald-800" @click="copyLink">
                     {{ copied ? 'Link copiado!' : `Sala ${state.code}` }}<span class="hidden sm:inline">{{ copied ? '' : ' · copiar link' }}</span>
                 </button>
+                <button
+                    v-if="state.isHost && game"
+                    class="rounded-full bg-black/30 px-2.5 py-1 text-sm ring-1 ring-emerald-700 hover:bg-black/50"
+                    :aria-label="state.options.botTalk ? 'Calar os bots' : 'Deixar os bots falar'"
+                    :title="state.options.botTalk ? 'Calar os bots' : 'Deixar os bots falar'"
+                    :disabled="optionsBusy"
+                    @click="setOption({ bot_talk: !state.options.botTalk })"
+                >
+                    {{ state.options.botTalk ? '💬' : '🤐' }}
+                </button>
                 <button v-if="seated && !state.away" class="rounded-full bg-black/30 px-3 py-1 text-xs ring-1 ring-emerald-700 hover:bg-black/50" @click="leave">
                     Sair
                 </button>
@@ -506,6 +537,49 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                     <button v-if="!seat" class="mt-2 text-xs text-amber-300 underline" @click="moveTo(i)">Sentar aqui</button>
                 </div>
             </div>
+            <div v-if="state.isHost" class="mx-auto mt-6 max-w-md space-y-3 rounded-xl bg-emerald-900/60 p-4 ring-1 ring-emerald-700">
+                <p class="text-sm font-semibold text-emerald-100">Opções da sala</p>
+                <div class="grid grid-cols-3 gap-2">
+                    <button
+                        v-for="level in levels"
+                        :key="level.value"
+                        :disabled="optionsBusy"
+                        :class="[
+                            'rounded-lg px-2 py-1.5 text-sm font-bold ring-1 transition',
+                            state.botLevel.value === level.value
+                                ? 'bg-amber-400 text-amber-950 ring-amber-300'
+                                : 'bg-emerald-950 text-emerald-100 ring-emerald-700 hover:ring-amber-400',
+                        ]"
+                        @click="setOption({ bot_level: level.value })"
+                    >
+                        Bots {{ level.label.toLowerCase() }}
+                    </button>
+                </div>
+                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                        type="checkbox"
+                        :checked="state.options.botTalk"
+                        :disabled="optionsBusy"
+                        class="rounded border-emerald-700 bg-emerald-950 text-amber-400"
+                        @change="setOption({ bot_talk: $event.target.checked })"
+                    />
+                    Bots falam na mesa
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                        type="checkbox"
+                        :checked="state.options.private"
+                        :disabled="optionsBusy"
+                        class="rounded border-emerald-700 bg-emerald-950 text-amber-400"
+                        @change="setOption({ private: $event.target.checked })"
+                    />
+                    Sala privada (só entra quem tem o link)
+                </label>
+            </div>
+            <p v-else class="mt-4 text-center text-xs text-emerald-200/70">
+                Bots {{ state.botLevel.label.toLowerCase() }} · {{ state.options.botTalk ? 'com falas' : 'sem falas' }} ·
+                {{ state.options.private ? 'sala privada' : 'sala aberta' }}
+            </p>
             <div class="mt-6 text-center">
                 <button
                     v-if="state.isHost"
