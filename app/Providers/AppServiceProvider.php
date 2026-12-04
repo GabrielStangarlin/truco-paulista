@@ -60,6 +60,9 @@ class AppServiceProvider extends ServiceProvider
         // Jogadas: um humano não faz mais de uma por segundo.
         RateLimiter::for('jogadas', fn (Request $request) => Limit::perMinute(60)->by('jogadas:'.$player($request)));
 
+        // Tutorial: explicações e jogadas guiadas (os bots avançam sozinhos a cada segundo).
+        RateLimiter::for('tutorial', fn (Request $request) => Limit::perMinute(120)->by('tutorial:'.$player($request)));
+
         // Conversa da mesa (o anti-spam fino está no ChatService).
         RateLimiter::for('conversa', fn (Request $request) => Limit::perMinute(30)->by('conversa:'.$player($request)));
 

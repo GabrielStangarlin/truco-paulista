@@ -51,6 +51,19 @@ const nameError = computed(() => form.errors.name ?? queueForm.errors.name);
             {{ page.props.flash.error }}
         </div>
 
+        <!-- Para quem nunca jogou: tutorial guiado -->
+        <Link
+            href="/aprender"
+            class="mb-4 flex items-center gap-3 rounded-2xl bg-sky-500/15 px-4 py-3 ring-1 ring-sky-400/50 transition hover:bg-sky-500/25"
+        >
+            <span class="text-3xl">🎓</span>
+            <span class="flex-1">
+                <span class="block font-bold text-sky-100">Nunca jogaste truco?</span>
+                <span class="block text-xs text-sky-100/80">Aprende em 6 lições curtas, com um treinador a explicar cada jogada.</span>
+            </span>
+            <span class="rounded-full bg-sky-300 px-3 py-1 text-xs font-bold text-sky-950">Aprender</span>
+        </Link>
+
         <section class="mb-6 space-y-4 rounded-2xl bg-emerald-900/60 p-6 shadow-xl ring-1 ring-emerald-700">
             <p v-if="user" class="text-sm text-emerald-100">
                 Vais jogar como <b class="text-amber-300">{{ user.name }}</b>. A partida conta para o ranking.

@@ -340,6 +340,22 @@ class ProgressionService
         return $unlocked;
     }
 
+    /**
+     * Conquista do tutorial: desbloqueia uma só vez, quando a conta acabou
+     * todas as lições. Devolve a conquista se for nova.
+     */
+    public function unlockTutorial(User $user): ?array
+    {
+        $key = collect(config('truco_conquistas'))->search(fn ($a) => $a['tipo'] === 'tutorial');
+        if ($key === false) {
+            return null;
+        }
+
+        $achievement = UserAchievement::firstOrCreate(['user_id' => $user->id, 'achievement' => $key]);
+
+        return $achievement->wasRecentlyCreated ? self::achievementView($key, config('truco_conquistas')[$key]) : null;
+    }
+
     private static function achievementView(string $key, array $a): array
     {
         return ['key' => $key, 'name' => $a['nome'], 'description' => $a['descricao'], 'icon' => $a['icone']];

@@ -5,6 +5,7 @@ use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\QueueController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\RoomController;
+use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
 
 // Os limites de pedidos (throttle:...) estão definidos no AppServiceProvider.
@@ -32,6 +33,15 @@ Route::get('/fila', [QueueController::class, 'show'])->name('queue.show');
 Route::post('/fila', [QueueController::class, 'join'])->middleware('throttle:fila')->name('queue.join');
 Route::get('/fila/estado', [QueueController::class, 'state'])->middleware('throttle:estado')->name('queue.state');
 Route::delete('/fila', [QueueController::class, 'leave'])->middleware('throttle:fila')->name('queue.leave');
+
+// Modo tutorial ("Aprender a jogar"): lições guiadas contra bots com guião.
+Route::get('/aprender', [TutorialController::class, 'index'])->name('tutorial.index');
+Route::prefix('/aprender/{lesson}')->name('tutorial.')->whereNumber('lesson')->group(function () {
+    Route::get('/', [TutorialController::class, 'show'])->name('show');
+    Route::post('/avancar', [TutorialController::class, 'advance'])->middleware('throttle:tutorial')->name('advance');
+    Route::post('/jogada', [TutorialController::class, 'action'])->middleware('throttle:tutorial')->name('action');
+    Route::post('/recomecar', [TutorialController::class, 'restart'])->middleware('throttle:mesa')->name('restart');
+});
 
 Route::post('/salas', [RoomController::class, 'store'])->middleware('throttle:salas')->name('rooms.store');
 
