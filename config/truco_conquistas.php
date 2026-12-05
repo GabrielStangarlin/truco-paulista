@@ -10,8 +10,10 @@
  * - partida: algo que aconteceu numa partida ganha. Factos: seis, doze,
  *   virada (estava 0 a 10 ou pior), ferro (ganhou a mão de ferro), limpa (12 a 0).
  * - nivel: chegar ao nível alvo.
+ * - tutorial: completar todas as lições do modo tutorial (/aprender).
  */
 return [
+    'tutorial' => ['nome' => 'Aluno aplicado', 'descricao' => 'Completa todas as lições do tutorial.', 'icone' => '🎓', 'tipo' => 'tutorial'],
     'primeira_vitoria' => ['nome' => 'Primeira vitória', 'descricao' => 'Ganha a tua primeira partida.', 'icone' => '🥇', 'tipo' => 'total', 'contador' => 'vitorias', 'alvo' => 1],
     'dez_partidas' => ['nome' => 'Habitué', 'descricao' => 'Joga 10 partidas até ao fim.', 'icone' => '🪑', 'tipo' => 'total', 'contador' => 'partidas', 'alvo' => 10],
     'cem_partidas' => ['nome' => 'Da casa', 'descricao' => 'Joga 100 partidas até ao fim.', 'icone' => '🏠', 'tipo' => 'total', 'contador' => 'partidas', 'alvo' => 100],

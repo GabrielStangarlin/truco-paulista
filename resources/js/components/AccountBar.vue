@@ -15,6 +15,7 @@ function logout() {
     <nav class="flex flex-wrap items-center justify-between gap-2 text-sm">
         <Link href="/" class="font-black text-amber-300">🃏 Truco</Link>
         <div class="flex flex-wrap items-center gap-2">
+            <Link href="/aprender" class="rounded-full bg-black/30 px-3 py-1 ring-1 ring-emerald-700 hover:bg-black/50">🎓 <span class="hidden sm:inline">Aprender</span></Link>
             <Link href="/ranking" class="rounded-full bg-black/30 px-3 py-1 ring-1 ring-emerald-700 hover:bg-black/50">🏆 Ranking</Link>
             <template v-if="user">
                 <Link
