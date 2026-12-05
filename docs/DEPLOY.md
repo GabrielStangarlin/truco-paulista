@@ -1,4 +1,121 @@
-# Publicar o Truco Paulista (Hostinger KVM + Coolify)
+# Publicar o Truco Paulista
+
+Há dois caminhos, com a mesma imagem (`Dockerfile`):
+
+| Painel | Ficheiro | MySQL e Redis |
+|---|---|---|
+| **Dokploy** (o que está na VPS) | `docker-compose.dokploy.yml` | Partilhados, no projeto "Infra" do Dokploy |
+| Coolify | `docker-compose.prod.yml` | Próprios, dentro do mesmo compose |
+
+# Dokploy (Hostinger KVM 1)
+
+O truco corre como um serviço **Compose** do Dokploy com 4 contentores. O MySQL e o Redis vêm do projeto **Infra**, partilhados com outros projetos (cada um com a sua base de dados).
+
+| Serviço | Para quê | Porta interna | Memória máx. |
+|---|---|---|---|
+| `truco-app` | Site (Nginx + PHP 8.3). No arranque corre as migrações e as caches | 8080 | 512 MB |
+| `truco-queue` | Jogadas dos bots e emails | — | 192 MB |
+| `truco-scheduler` | Junta as pessoas da fila automática ("Jogar agora") a cada 2 s | — | 192 MB |
+| `truco-reverb` | Tempo real (WebSockets) | 8000 | 256 MB |
+
+Em uso normal o conjunto gasta cerca de 300 a 400 MB; os limites só evitam que um serviço descontrolado tire memória aos outros projetos. O site usa no máximo 6 processos PHP (a imagem traz 20 por padrão).
+
+Os nomes têm o prefixo `truco-` porque todos os projetos ligados à `dokploy-network` partilham os nomes dos serviços: um `app` genérico podia apontar para outro projeto.
+
+## D1. Redis no projeto Infra
+
+Se ainda não existir: **Infra → Create Service → Database → Redis**, versão 7, com palavra-passe. Depois de criado, anota o **App Name** interno (no nosso caso `infra-redis-orgo1g`): é o `REDIS_HOST`. Não precisa de porta externa.
+
+O MySQL já existe: host `infra-mysql-fx1uar`, porta 3306, base de dados e utilizador `truco`.
+
+## D2. Criar o serviço Compose
+
+1. Cria um projeto **Truco** e lá dentro **Create Service → Compose**.
+   - Name: `truco`
+   - Compose Type: **Docker Compose** (não "Stack": o Stack não constrói imagens)
+2. Separador **General → Provider**:
+   - **GitHub** (recomendado: deploy automático sem configurar webhook). Se ainda não ligaste o GitHub, faz antes **Settings → Git → GitHub → Create GitHub App** e dá acesso ao repositório `truco-paulista`.
+   - Repository `truco-paulista`, Branch `main`
+   - Compose Path: `./docker-compose.dokploy.yml`
+   - Carrega em **Save**.
+3. Em **Advanced**, deixa **Isolated Deployment** desligado: o compose já liga tudo à `dokploy-network`, onde estão o MySQL, o Redis e o Traefik.
+
+## D3. Variáveis de ambiente
+
+No separador **Environment**, cola isto e troca os valores `GERAR`:
+
+```env
+APP_KEY=base64:GERAR
+APP_URL=https://truco.gstang.tech
+
+# Endereço público do Reverb (sem https://). Entra no JavaScript na compilação.
+REVERB_PUBLIC_HOST=truco-ws.gstang.tech
+REVERB_APP_ID=truco
+REVERB_APP_KEY=GERAR
+REVERB_APP_SECRET=GERAR
+
+# MySQL partilhado (projeto Infra)
+DB_HOST=infra-mysql-fx1uar
+DB_PORT=3306
+DB_DATABASE=truco
+DB_USERNAME=truco
+DB_PASSWORD=GERAR
+
+# Redis partilhado (projeto Infra)
+REDIS_HOST=infra-redis-orgo1g
+REDIS_PORT=6379
+REDIS_PASSWORD=GERAR
+
+# Email: "log" não envia nada (o jogo funciona na mesma). Para enviar, ver "Email" mais abaixo.
+MAIL_MAILER=log
+MAIL_FROM_ADDRESS=nao-responder@gstang.tech
+```
+
+| Variável | Como obter |
+|---|---|
+| `APP_KEY` | No teu PC, na pasta do projeto: `php artisan key:generate --show` |
+| `REVERB_APP_KEY`, `REVERB_APP_SECRET` | Dois valores diferentes de `openssl rand -hex 16` (ou qualquer gerador de texto aleatório, 32 letras/números) |
+| `DB_PASSWORD` | A palavra-passe do utilizador `truco` do MySQL do Infra |
+| `REDIS_PASSWORD` | Palavra-passe do Redis do Infra (o utilizador é `default`, não é preciso indicá-lo) |
+
+Carrega em **Save**. O Dokploy grava estas variáveis num `.env` ao lado do compose, e o compose passa-as aos contentores. `REVERB_APP_KEY` e `REVERB_PUBLIC_HOST` também entram na compilação do JavaScript: se mudarem, é preciso novo deploy.
+
+## D4. Domínios
+
+O DNS já está pronto (registo wildcard `*.gstang.tech` para o IP da VPS). O Reverb usa `truco-ws.gstang.tech` e não `ws.truco.gstang.tech` porque o wildcard só cobre um nível: `ws.truco` precisaria de mais um registo DNS. No separador **Domains**, adiciona dois:
+
+| Service Name | Host | Path | Container Port | HTTPS | Certificate |
+|---|---|---|---|---|---|
+| `truco-app` | `truco.gstang.tech` | `/` | `8080` | ligado | Let's Encrypt |
+| `truco-reverb` | `truco-ws.gstang.tech` | `/` | `8000` | ligado | Let's Encrypt |
+
+O Dokploy acrescenta sozinho as labels do Traefik no deploy (podes vê-las em **Preview Compose**). O browser usa sempre a porta 443.
+
+## D5. Deploy
+
+1. Carrega em **Deploy** e acompanha em **Deployments**. O primeiro demora vários minutos com 1 CPU (a compilação do frontend é a parte mais pesada).
+2. Quando os 4 contentores estiverem a correr, abre `https://truco.gstang.tech`.
+3. Faz o teste rápido da secção [4. Deploy](#4-deploy) (bots, Reverb, "Jogar agora").
+
+### Deploy automático
+
+- Com o provider **GitHub**, cada push na `main` faz deploy sozinho (confirma que **Autodeploy** está ligado em **General**).
+- Com o provider **Git** (URL pública), copia o **Webhook URL** do separador **Deployments** e adiciona-o no GitHub em **Settings → Webhooks** do repositório (Content type `application/json`, evento "Just the push event").
+
+### Ligar e desligar o projeto
+
+Para libertar memória para outro projeto, usa **Stop** no serviço `truco`; **Start** (ou **Deploy**) volta a ligá-lo. Contas, ranking e histórico ficam no MySQL e as mesas a decorrer no Redis, ambos no Infra, que fica sempre ligado; ao voltar a ligar, está tudo como estava.
+
+### Problemas comuns no Dokploy
+
+| Sintoma | Causa provável |
+|---|---|
+| `truco-app` reinicia sem parar, log com "Connection refused" ou "getaddrinfo" | `DB_HOST` ou `REDIS_HOST` errado: tem de ser o App Name interno do serviço no Infra |
+| "network dokploy-network not found" | O compose está como "Stack" em vez de "Docker Compose" |
+| Erro 404 do Traefik no domínio | Domínio associado ao serviço errado ou porta errada (8080 no site, 8000 no Reverb) |
+| Certificado inválido nos primeiros minutos | O Let's Encrypt ainda está a emitir; espera 1 a 2 minutos |
+
+# Coolify
 
 Guia curto para pôr o jogo online numa VPS da Hostinger com o Coolify. Tudo corre em contentores a partir de `docker-compose.prod.yml`.
 

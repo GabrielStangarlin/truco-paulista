@@ -1,0 +1,174 @@
+# Produção no Dokploy (tipo "Compose", Compose Type "Docker Compose").
+#
+# Diferenças em relação ao docker-compose.prod.yml (Coolify):
+# - Sem MySQL nem Redis próprios: usa os do projeto "Infra" do Dokploy,
+#   partilhados com outros projetos (cada projeto com a sua base de dados).
+# - Todos os serviços entram na rede "dokploy-network", onde estão o MySQL,
+#   o Redis e o Traefik do Dokploy.
+# - Nomes dos serviços com prefixo "truco-": na dokploy-network os nomes são
+#   partilhados por todos os projetos, e um "app" ou "reverb" genérico podia
+#   apontar para o contentor de outro projeto.
+# - Limites de memória e poucos processos PHP, a pensar na VPS KVM 1 (4 GB)
+#   com até 2 projetos ligados ao mesmo tempo.
+#
+# Domínios: no separador "Domains" do Dokploy (não há labels do Traefik aqui):
+#   truco-app    -> truco.gstang.tech     porta 8080
+#   truco-reverb -> truco-ws.gstang.tech  porta 8000
+# As variáveis ${...} vêm do separador "Environment" (o Dokploy grava-as num
+# .env ao lado deste ficheiro). Guia completo em docs/DEPLOY.md.
+
+x-app: &app
+  # Todos os serviços usam a imagem construída pelo "truco-app" (constrói-se uma vez só).
+  image: truco-paulista:latest
+  pull_policy: never
+  restart: unless-stopped
+  networks:
+    - dokploy-network
+  environment: &env
+    APP_NAME: "Truco Paulista"
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY}
+    APP_URL: ${APP_URL}
+    APP_LOCALE: pt
+    APP_FALLBACK_LOCALE: en
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: warning
+
+    # MySQL partilhado (projeto "Infra" do Dokploy). DB_HOST é o "App Name"
+    # interno do serviço MySQL no Dokploy (ex.: infra-mysql-fx1uar).
+    DB_CONNECTION: mysql
+    DB_HOST: ${DB_HOST}
+    DB_PORT: ${DB_PORT:-3306}
+    DB_DATABASE: ${DB_DATABASE:-truco}
+    DB_USERNAME: ${DB_USERNAME:-truco}
+    DB_PASSWORD: ${DB_PASSWORD}
+
+    # Redis partilhado. O prefixo separa as chaves do truco das de outros projetos.
+    REDIS_CLIENT: phpredis
+    REDIS_HOST: ${REDIS_HOST}
+    REDIS_PORT: ${REDIS_PORT:-6379}
+    REDIS_PASSWORD: ${REDIS_PASSWORD}
+    REDIS_PREFIX: "truco:"
+    CACHE_PREFIX: "truco-cache:"
+
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: redis
+    SESSION_DRIVER: redis
+    SESSION_LIFETIME: 1440
+    SESSION_SECURE_COOKIE: "true"
+    BROADCAST_CONNECTION: reverb
+
+    REVERB_APP_ID: ${REVERB_APP_ID:-truco}
+    REVERB_APP_KEY: ${REVERB_APP_KEY}
+    REVERB_APP_SECRET: ${REVERB_APP_SECRET}
+    # O site fala com o Reverb pela rede interna, sem passar pela internet.
+    REVERB_HOST: truco-reverb
+    REVERB_PORT: 8000
+    REVERB_SCHEME: http
+    REVERB_SERVER_HOST: 0.0.0.0
+    REVERB_SERVER_PORT: 8000
+
+    MAIL_MAILER: ${MAIL_MAILER:-log}
+    MAIL_HOST: ${MAIL_HOST:-}
+    MAIL_PORT: ${MAIL_PORT:-587}
+    MAIL_USERNAME: ${MAIL_USERNAME:-}
+    MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+    MAIL_SCHEME: ${MAIL_SCHEME:-}
+    MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-nao-responder@gstang.tech}
+    MAIL_FROM_NAME: "Truco Paulista"
+
+    TRUCO_STORE: redis
+    TRUCO_BOT_DELAY: 1
+    TRUCO_ROUND_PAUSE: 3
+    TRUCO_AWAY_AFTER: 60
+    TRUCO_BOT_TALK: "true"
+    TRUCO_BOT_TALK_COOLDOWN: 6
+
+    # Poupar memória: o PHP de cada processo não passa de 128 MB.
+    PHP_MEMORY_LIMIT: 128M
+
+services:
+  # Site (Nginx + PHP-FPM). Ao arrancar corre as migrações e as caches.
+  truco-app:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+        # Endereço público do Reverb, usado pelo browser (ex.: truco-ws.gstang.tech).
+        VITE_REVERB_HOST: ${REVERB_PUBLIC_HOST}
+        VITE_REVERB_PORT: 443
+        VITE_REVERB_SCHEME: https
+    pull_policy: build
+    expose:
+      - "8080"
+    environment:
+      <<: *env
+      # Poucos processos PHP chegam para um jogo pequeno (o padrão da imagem é 20).
+      PHP_FPM_PM_CONTROL: dynamic
+      PHP_FPM_PM_MAX_CHILDREN: 6
+      PHP_FPM_PM_START_SERVERS: 2
+      PHP_FPM_PM_MIN_SPARE_SERVERS: 1
+      PHP_FPM_PM_MAX_SPARE_SERVERS: 3
+      PHP_FPM_PM_MAX_REQUESTS: 500
+    mem_limit: 512m
+
+  # Fila: jogadas dos bots e emails (recuperar palavra-passe).
+  truco-queue:
+    <<: *app
+    depends_on:
+      truco-app:
+        condition: service_healthy
+    # --memory: o worker reinicia-se sozinho se passar de 96 MB.
+    command: ["php", "artisan", "queue:work", "--tries=3", "--max-time=3600", "--memory=96", "--sleep=1"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-queue"]
+      start_period: 10s
+    environment:
+      <<: *env
+      AUTORUN_ENABLED: "false"
+    mem_limit: 192m
+
+  # Tarefas agendadas: emparelhamento da fila automática ("Jogar agora") a cada 2 s.
+  truco-scheduler:
+    <<: *app
+    depends_on:
+      truco-app:
+        condition: service_healthy
+    command: ["php", "artisan", "schedule:work"]
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-schedule"]
+      start_period: 10s
+    environment:
+      <<: *env
+      AUTORUN_ENABLED: "false"
+    mem_limit: 192m
+
+  # Tempo real (WebSockets). Os browsers ligam-se por wss://REVERB_PUBLIC_HOST (porta 443).
+  truco-reverb:
+    <<: *app
+    depends_on:
+      truco-app:
+        condition: service_healthy
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8000"]
+    stop_signal: SIGTERM
+    environment:
+      <<: *env
+      AUTORUN_ENABLED: "false"
+      # O Reverb fica ligado muito tempo; precisa de mais margem que os pedidos normais.
+      PHP_MEMORY_LIMIT: 192M
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "healthcheck-reverb"]
+      start_period: 10s
+    mem_limit: 256m
+
+networks:
+  # Rede criada pelo Dokploy: tem o Traefik, o MySQL e o Redis do projeto "Infra".
+  dokploy-network:
+    external: true

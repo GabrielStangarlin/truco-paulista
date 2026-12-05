@@ -1,6 +1,6 @@
-# Imagem de produção do Truco Paulista (usada pelo Coolify).
+# Imagem de produção do Truco Paulista (usada pelo Dokploy e pelo Coolify).
 # A mesma imagem corre o site, a fila dos bots e o Reverb; muda só o comando
-# (ver docker-compose.prod.yml).
+# (ver docker-compose.dokploy.yml ou docker-compose.prod.yml).
 
 # ---------------------------------------------------------------------------
 # 1) Frontend: compila Vue + Tailwind. As variáveis VITE_* ficam gravadas no
