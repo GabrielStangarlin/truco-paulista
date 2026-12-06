@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\PwaController;
 use App\Http\Controllers\QueueController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\RoomController;
@@ -9,6 +10,9 @@ use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
 
 // Os limites de pedidos (throttle:...) estão definidos no AppServiceProvider.
+
+// Service worker do PWA (tem de estar na raiz para controlar o site todo).
+Route::get('/sw.js', [PwaController::class, 'serviceWorker'])->name('pwa.sw');
 
 Route::get('/', [RoomController::class, 'home'])->name('home');
 Route::get('/ranking', [RankingController::class, 'index'])->name('ranking');

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#022c22">
+    <title>Sem ligação · Truco Paulista</title>
+    <style>
+        /* Página mostrada pelo service worker quando não há internet. Sem dependências externas. */
+        html, body { height: 100%; margin: 0; }
+        body {
+            display: flex; align-items: center; justify-content: center;
+            background: radial-gradient(circle at center, #065f46, #022c22 70%);
+            color: #ecfdf5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center;
+        }
+        main { padding: 24px; max-width: 360px; }
+        img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+        h1 { font-size: 1.4rem; margin: 20px 0 8px; }
+        p { color: #a7f3d0; line-height: 1.5; margin: 0 0 24px; }
+        button {
+            background: #facc15; color: #022c22; border: 0; border-radius: 12px;
+            padding: 12px 22px; font-weight: 700; font-size: 1rem; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <img src="/icons/icon-192.png" alt="">
+        <h1>Sem ligação à internet</h1>
+        <p>O truco joga-se em tempo real, por isso precisa de internet. Quando a ligação voltar, é só tentar de novo.</p>
+        <button type="button" onclick="location.reload()">Tentar de novo</button>
+    </main>
+    <script>
+        // Volta sozinho quando a ligação regressa.
+        window.addEventListener('online', () => location.reload());
+    </script>
+</body>
+</html>
