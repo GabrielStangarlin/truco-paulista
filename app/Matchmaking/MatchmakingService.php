@@ -3,6 +3,7 @@
 namespace App\Matchmaking;
 
 use App\Events\MatchFound;
+use App\Push\PushNotifier;
 use App\Ranking\RankingService;
 use App\Truco\BotLevel;
 use App\Truco\RoomService;
@@ -25,7 +26,9 @@ use Illuminate\Support\Str;
  *
  * O estado vive no mesmo cache das mesas (Redis em produção). Cada pessoa
  * recebe um código secreto: o aviso "encontrámos partida" vai pelo canal
- * público fila.{código}, que só ela conhece.
+ * público fila.{código}, que só ela conhece. Quem tem notificações push
+ * ligadas recebe também uma no telemóvel e pode fechar o ecrã da fila
+ * (fica nela mais tempo, ver truco.push.queue_expire).
  */
 class MatchmakingService
 {
@@ -33,7 +36,13 @@ class MatchmakingService
 
     private const LOCK_KEY = 'truco:fila:lock';
 
-    public function __construct(private readonly RoomService $rooms) {}
+    /** O ecrã da fila pergunta a cada 3 s: sem pedidos visíveis há 8 s, está noutra app. */
+    private const VIEWING_GRACE = 8;
+
+    public function __construct(
+        private readonly RoomService $rooms,
+        private readonly ?PushNotifier $push = null,
+    ) {}
 
     private function store(): Repository
     {
@@ -125,6 +134,7 @@ class MatchmakingService
                 'account' => $rating !== null,
                 'joinedAt' => $now,
                 'seenAt' => $now,
+                'viewedAt' => $now,
             ];
             $this->saveEntries($entries);
             $this->store()->put($this->playerKey($playerId), ['token' => $token, 'room' => null], 60 * 60);
@@ -146,10 +156,11 @@ class MatchmakingService
     /**
      * Estado da procura para esta pessoa. Cada pedido conta como "ainda estou
      * aqui": quem fecha a página sai da fila ao fim de alguns segundos.
+     * $visible = false quando o ecrã da fila está escondido (outra app).
      *
      * @return array{status: 'none'|'waiting'|'found', token?: string, room?: string, waited?: int, margin?: int, inQueue?: int}
      */
-    public function status(string $playerId): array
+    public function status(string $playerId, bool $visible = true): array
     {
         $mine = $this->store()->get($this->playerKey($playerId));
         if ($mine === null) {
@@ -159,7 +170,7 @@ class MatchmakingService
             return ['status' => 'found', 'token' => $mine['token'], 'room' => $mine['room']];
         }
 
-        return $this->locked(function () use ($playerId, $mine) {
+        return $this->locked(function () use ($playerId, $mine, $visible) {
             $entries = $this->entries();
             $entry = $entries[$mine['token']] ?? null;
             if ($entry === null) {
@@ -173,6 +184,9 @@ class MatchmakingService
 
             $now = now()->getTimestamp();
             $entries[$mine['token']]['seenAt'] = $now;
+            if ($visible) {
+                $entries[$mine['token']]['viewedAt'] = $now;
+            }
             $this->saveEntries($entries);
             $waited = $now - $entry['joinedAt'];
 
@@ -214,9 +228,16 @@ class MatchmakingService
         $expire = (int) config('truco.queue_expire');
         $fillAfter = (int) config('truco.queue_fill_after');
 
-        // Quem deixou de perguntar o estado (fechou a página) sai da fila.
-        $entries = array_filter($this->entries(), function ($e) use ($now, $expire) {
-            if ($now - $e['seenAt'] <= $expire) {
+        // Quem deixou de perguntar o estado (fechou a página) sai da fila. Com
+        // notificações ligadas espera mais: o aviso chama-o quando houver mesa.
+        $entries = $this->entries();
+        $stale = array_column(array_filter($entries, fn ($e) => $now - $e['seenAt'] > $expire), 'playerId');
+        $withPush = array_flip(($this->push ?? app(PushNotifier::class))->subscribed($stale));
+        $pushExpire = (int) config('truco.push.queue_expire');
+
+        $entries = array_filter($entries, function ($e) use ($now, $expire, $withPush, $pushExpire) {
+            $limit = isset($withPush[$e['playerId']]) ? max($expire, $pushExpire) : $expire;
+            if ($now - $e['seenAt'] <= $limit) {
                 return true;
             }
             $this->store()->forget($this->playerKey($e['playerId']));
@@ -275,10 +296,21 @@ class MatchmakingService
         }
 
         $room = $this->rooms->createFromQueue(self::balancedSeats($slots), $level);
+        $now = now()->getTimestamp();
 
         foreach ($group as $member) {
             $this->store()->put($this->playerKey($member['playerId']), ['token' => $member['token'], 'room' => $room['code']], 60 * 5);
             rescue(fn () => event(new MatchFound($member['token'], $room['code'])));
+
+            // Notificação só para quem não está a olhar para o ecrã da fila.
+            if ($now - ($member['viewedAt'] ?? $member['seenAt']) >= self::VIEWING_GRACE) {
+                rescue(fn () => ($this->push ?? app(PushNotifier::class))->notify($member['playerId'], [
+                    'title' => 'Encontrámos partida! 🎉',
+                    'body' => 'A tua mesa está pronta. Toca para jogar antes que um bot ocupe o teu lugar.',
+                    'url' => '/s/'.$room['code'],
+                    'tag' => 'mesa-'.$room['code'],
+                ], 'mesa:'.$room['code'], 30, 120));
+            }
         }
 
         return $room['code'];

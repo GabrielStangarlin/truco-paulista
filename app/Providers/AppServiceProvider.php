@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Push\PushSender;
+use App\Push\WebPushSender;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -17,7 +19,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Envio das notificações push (nos testes é trocado por um falso).
+        $this->app->bind(PushSender::class, WebPushSender::class);
     }
 
     /**
@@ -65,6 +68,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Conversa da mesa (o anti-spam fino está no ChatService).
         RateLimiter::for('conversa', fn (Request $request) => Limit::perMinute(30)->by('conversa:'.$player($request)));
+
+        // Ligar/desligar notificações push (o browser só o faz quando o jogador carrega no botão).
+        RateLimiter::for('push', fn (Request $request) => Limit::perMinute(10)->by('push:'.$player($request)));
 
         // Contas: criar, entrar e pedir/redefinir a palavra-passe.
         RateLimiter::for('contas', fn (Request $request) => Limit::perMinute(10)->by('contas:'.$request->ip()));

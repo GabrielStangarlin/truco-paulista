@@ -30,4 +30,29 @@ return [
 
     // Quem sai a meio de uma partida da fila espera X segundos antes de voltar a procurar.
     'queue_leave_penalty' => (int) env('TRUCO_QUEUE_LEAVE_PENALTY', 120),
+
+    // Notificações push (Web Push). Sem as chaves VAPID ficam desligadas.
+    // Gerar as chaves: php artisan truco:push-chaves
+    'push' => [
+        'public_key' => env('VAPID_PUBLIC_KEY'),
+        'private_key' => env('VAPID_PRIVATE_KEY'),
+        // Contacto exigido pelos serviços de push (endereço do site ou mailto:).
+        'subject' => env('VAPID_SUBJECT', env('APP_URL', 'https://truco.gstang.tech')),
+
+        // "É a tua vez" só para quem não está a olhar para a mesa há X segundos.
+        'idle_after' => (int) env('TRUCO_PUSH_IDLE_AFTER', 20),
+
+        // Com notificações ligadas, quem fecha o ecrã da fila continua nela X segundos
+        // (sem elas sai ao fim de queue_expire): o aviso chama-o quando houver mesa.
+        'queue_expire' => (int) env('TRUCO_PUSH_QUEUE_EXPIRE', 180),
+
+        // Serviços de push aceites (Chrome/Android, Firefox, Safari/iPhone, Edge).
+        'hosts' => [
+            'fcm.googleapis.com',
+            'android.googleapis.com',
+            'push.services.mozilla.com',
+            'push.apple.com',
+            'notify.windows.com',
+        ],
+    ],
 ];

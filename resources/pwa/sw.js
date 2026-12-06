@@ -75,3 +75,72 @@ self.addEventListener('fetch', (event) => {
 
     // Tudo o resto (pedidos Inertia, /estado, /fila/estado...) segue para a rede sem cache.
 });
+
+// ----------------------------------------------------------------------
+// Notificações push ("é a tua vez", "encontrámos partida"...).
+// A mensagem chega cifrada do servidor e só traz título, texto e link:
+// nunca cartas.
+// ----------------------------------------------------------------------
+
+self.addEventListener('push', (event) => {
+    let data = {};
+    try {
+        data = event.data?.json() ?? {};
+    } catch {
+        data = { body: event.data?.text() };
+    }
+    const url = new URL(data.url ?? '/', self.location.origin);
+
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+            // O jogador já está a olhar para esta página: não é preciso avisar.
+            const watching = clients.some((client) => client.focused && new URL(client.url).pathname === url.pathname);
+            if (watching) {
+                return undefined;
+            }
+
+            return self.registration.showNotification(data.title ?? 'Truco Paulista', {
+                body: data.body ?? '',
+                icon: '/icons/icon-192.png',
+                badge: '/icons/icon-192.png',
+                // Avisos da mesma mesa substituem-se uns aos outros, sem encher a gaveta.
+                tag: data.tag ?? 'truco',
+                renotify: true,
+                vibrate: [150, 80, 150],
+                data: { url: url.pathname },
+            });
+        }),
+    );
+});
+
+// Tocar na notificação: abre a mesa (reaproveita uma janela do jogo, se houver).
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const target = new URL(event.notification.data?.url ?? '/', self.location.origin).href;
+
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+            const same = clients.find((client) => client.url === target);
+            if (same) {
+                return same.focus();
+            }
+            const any = clients.find((client) => new URL(client.url).origin === self.location.origin);
+            if (any) {
+                await any.focus();
+                return any.navigate(target).catch(() => self.clients.openWindow(target));
+            }
+            return self.clients.openWindow(target);
+        }),
+    );
+});
+
+// O browser renovou a subscrição sozinho: subscreve outra vez. O servidor fica
+// a saber da nova na próxima vez que o jogo abrir (initPush envia-a, com a
+// proteção CSRF normal, que o service worker não tem).
+self.addEventListener('pushsubscriptionchange', (event) => {
+    const options = event.oldSubscription?.options;
+    if (!options?.applicationServerKey) {
+        return;
+    }
+    event.waitUntil(self.registration.pushManager.subscribe(options).catch(() => undefined));
+});

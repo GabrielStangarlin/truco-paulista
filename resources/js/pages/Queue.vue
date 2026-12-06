@@ -1,6 +1,7 @@
 <script setup>
 import { Head, router } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import PushToggle from '../components/PushToggle.vue';
 
 const props = defineProps({ initialStatus: { type: Object, required: true } });
 
@@ -27,7 +28,9 @@ function goToRoom(code) {
 
 async function refresh() {
     try {
-        const response = await fetch('/fila/estado', { headers: { Accept: 'application/json' } });
+        // Ecrã escondido (outra app): o servidor manda notificação quando houver mesa.
+        const hidden = document.visibilityState === 'hidden' ? '?oculto=1' : '';
+        const response = await fetch(`/fila/estado${hidden}`, { headers: { Accept: 'application/json' } });
         if (!response.ok) return;
         const data = await response.json();
         if (data.status === 'found') goToRoom(data.room);
@@ -53,11 +56,18 @@ onMounted(() => {
     window.Echo?.channel(channelName).listen('.fila.encontrada', (e) => goToRoom(e.room));
     poll = setInterval(refresh, 3000);
     tick = setInterval(() => (now.value = Date.now()), 1000);
+    document.addEventListener('visibilitychange', onVisibility);
 });
+
+// De volta ao ecrã da fila: pergunta logo se já há mesa.
+function onVisibility() {
+    if (!document.hidden) refresh();
+}
 
 onBeforeUnmount(() => {
     clearInterval(poll);
     clearInterval(tick);
+    document.removeEventListener('visibilitychange', onVisibility);
     window.Echo?.leave(channelName);
 });
 </script>
@@ -82,6 +92,8 @@ onBeforeUnmount(() => {
             <li v-if="botsIn > 0">Se faltar gente, os bots completam a mesa daqui a {{ botsIn }} s</li>
             <li v-else>A preparar a mesa…</li>
         </ul>
+
+        <PushToggle class="mt-4" text="Avisa-me no telemóvel quando encontrar partida." />
 
         <button
             :disabled="leaving"

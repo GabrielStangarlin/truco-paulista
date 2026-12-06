@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\PushController;
 use App\Http\Controllers\PwaController;
 use App\Http\Controllers\QueueController;
 use App\Http\Controllers\RankingController;
@@ -13,6 +14,10 @@ use Illuminate\Support\Facades\Route;
 
 // Service worker do PWA (tem de estar na raiz para controlar o site todo).
 Route::get('/sw.js', [PwaController::class, 'serviceWorker'])->name('pwa.sw');
+
+// Notificações push: ligar/desligar neste aparelho (também para convidados).
+Route::post('/push/subscricao', [PushController::class, 'store'])->middleware('throttle:push')->name('push.store');
+Route::delete('/push/subscricao', [PushController::class, 'destroy'])->middleware('throttle:push')->name('push.destroy');
 
 Route::get('/', [RoomController::class, 'home'])->name('home');
 Route::get('/ranking', [RankingController::class, 'index'])->name('ranking');
