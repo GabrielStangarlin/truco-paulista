@@ -78,6 +78,10 @@ x-app: &app
     MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-nao-responder@gstang.tech}
     MAIL_FROM_NAME: "Truco Paulista"
 
+    # Notificações push (gerar com: php artisan truco:push-chaves). Sem elas, ficam desligadas.
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+
     TRUCO_STORE: redis
     TRUCO_BOT_DELAY: 1
     TRUCO_ROUND_PAUSE: 3
@@ -115,7 +119,7 @@ services:
       PHP_FPM_PM_MAX_REQUESTS: 500
     mem_limit: 512m
 
-  # Fila: jogadas dos bots e emails (recuperar palavra-passe).
+  # Fila: jogadas dos bots, emails (recuperar palavra-passe) e notificações push.
   truco-queue:
     <<: *app
     depends_on:

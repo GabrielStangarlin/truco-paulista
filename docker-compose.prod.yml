@@ -57,6 +57,10 @@ x-app: &app
     MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
     MAIL_FROM_NAME: "Truco Paulista"
 
+    # Notificações push (gerar com: php artisan truco:push-chaves). Sem elas, ficam desligadas.
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+
     TRUCO_STORE: redis
     TRUCO_BOT_DELAY: 1
     TRUCO_ROUND_PAUSE: 3

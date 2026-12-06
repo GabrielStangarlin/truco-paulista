@@ -92,6 +92,7 @@ class RoomController extends Controller
         // Abrir o link outra vez é voltar à mesa: o jogador retoma o seu lugar.
         $playerId = $request->session()->get('player_id');
         $this->rooms->touch($room['code'], $playerId);
+        $this->rooms->markViewing($room['code'], $playerId);
         $room = $this->rooms->rejoin($room['code'], $playerId);
 
         return Inertia::render('Room', [
@@ -140,6 +141,7 @@ class RoomController extends Controller
 
         try {
             $this->rooms->touch($code, $playerId);
+            $this->rooms->markViewing($code, $playerId);
             $room = $this->rooms->rejoin($code, $playerId);
         } catch (TrucoException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
@@ -161,6 +163,11 @@ class RoomController extends Controller
 
         $playerId = $request->session()->get('player_id');
         $this->rooms->touch($room['code'], $playerId);
+        // A aba escondida (telemóvel noutra app) avisa com ?oculto=1: continua
+        // presente, mas pode receber a notificação "é a tua vez".
+        if (! $request->boolean('oculto')) {
+            $this->rooms->markViewing($room['code'], $playerId);
+        }
         // Quem perdeu a ligação e voltou retoma o lugar; quem não responde há muito fica ausente.
         $this->rooms->returnIfDisconnected($room['code'], $playerId);
         $this->rooms->markAbsent($room['code']);
@@ -179,6 +186,7 @@ class RoomController extends Controller
 
         $playerId = $request->session()->get('player_id');
         $this->rooms->touch($code, $playerId);
+        $this->rooms->markViewing($code, $playerId);
 
         try {
             $room = $this->rooms->act($code, $playerId, $data['action'], $data['card'] ?? null);

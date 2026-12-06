@@ -7,6 +7,7 @@ use App\Events\RoomUpdated;
 use App\Jobs\BotTurn;
 use App\Matchmaking\MatchmakingService;
 use App\Progression\ProgressionService;
+use App\Push\PushNotifier;
 use App\Ranking\RankingService;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +30,7 @@ class RoomService
         private readonly BotTalk $talk = new BotTalk,
         private readonly ?RankingService $ranking = null,
         private readonly ?ProgressionService $progression = null,
+        private readonly ?PushNotifier $push = null,
     ) {}
 
     private function store(): Repository
@@ -104,6 +106,7 @@ class RoomService
         // (event() envia logo; broadcast() só enviaria depois, fora do rescue.)
         rescue(fn () => event(new RoomUpdated($room['code'], $room['version'])));
         $this->sendTalk($room['code']);
+        $this->notifyTurn($room);
 
         if ($this->botToAct($room) !== null) {
             // Depois de fechar uma vaza o bot espera mais, para todos verem as cartas.
@@ -183,6 +186,12 @@ class RoomService
             'version' => 1,
             'saved' => false,
         ]);
+
+        // Quem vem da fila recebe o aviso "encontrámos partida" (MatchmakingService);
+        // não precisa também de "a partida começou" ou "é a tua vez" no mesmo instante.
+        foreach (array_filter($taken) as $player) {
+            $this->markViewing($code, $player['id']);
+        }
 
         return $this->start($code, $hostId);
     }
@@ -461,6 +470,84 @@ class RoomService
         return 'truco:seen:'.strtoupper($code).':'.$playerId;
     }
 
+    /**
+     * O jogador está com a mesa à frente (página visível). Diferente de touch():
+     * uma aba escondida continua a contar como presente, mas não a olhar,
+     * e é aí que faz sentido a notificação "é a tua vez".
+     */
+    public function markViewing(string $code, string $playerId): void
+    {
+        $this->store()->put($this->viewKey($code, $playerId), now()->getTimestamp(), config('truco.room_ttl'));
+    }
+
+    public function lastViewed(string $code, string $playerId): ?int
+    {
+        return $this->store()->get($this->viewKey($code, $playerId));
+    }
+
+    private function viewKey(string $code, string $playerId): string
+    {
+        return 'truco:olhar:'.strtoupper($code).':'.$playerId;
+    }
+
+    /** Está a olhar para a mesa agora (há menos de push.idle_after segundos)? */
+    private function isViewing(string $code, string $playerId): bool
+    {
+        $viewed = $this->lastViewed($code, $playerId);
+
+        return $viewed !== null && $viewed > now()->getTimestamp() - config('truco.push.idle_after');
+    }
+
+    // ------------------------------------------------------------------
+    // Notificações push
+    // ------------------------------------------------------------------
+
+    private function pusher(): PushNotifier
+    {
+        return $this->push ?? app(PushNotifier::class);
+    }
+
+    /** "É a tua vez" para quem tem de jogar e não está a olhar para a mesa. */
+    private function notifyTurn(array $room): void
+    {
+        if (! PushNotifier::enabled()) {
+            return;
+        }
+
+        foreach ($this->humansToAct($room) as $seat) {
+            $id = $room['seats'][$seat]['id'];
+            if ($this->isViewing($room['code'], $id)) {
+                continue;
+            }
+            $this->pusher()->notify($id, [
+                'title' => 'É a tua vez! 🃏',
+                'body' => 'A mesa '.$room['code'].' está à tua espera. Se demorares, um bot joga por ti.',
+                'url' => '/s/'.$room['code'],
+                'tag' => 'mesa-'.$room['code'],
+            ], 'mesa:'.$room['code'], 30, 60);
+        }
+    }
+
+    /** "A partida começou" para quem estava na sala de espera noutra app. */
+    private function notifyStart(array $room, string $hostId): void
+    {
+        if (! PushNotifier::enabled()) {
+            return;
+        }
+
+        foreach ($room['seats'] as $player) {
+            if ($player === null || $player['bot'] || $player['id'] === $hostId || $this->isViewing($room['code'], $player['id'])) {
+                continue;
+            }
+            $this->pusher()->notify($player['id'], [
+                'title' => 'A partida começou',
+                'body' => 'Já estão a dar as cartas na sala '.$room['code'].'. Toca para jogar.',
+                'url' => '/s/'.$room['code'],
+                'tag' => 'mesa-'.$room['code'],
+            ], 'mesa:'.$room['code'], 30, 120);
+        }
+    }
+
     /** Lugares de humanos (presentes) que têm de agir agora. */
     public function humansToAct(array $room): array
     {
@@ -533,7 +620,7 @@ class RoomService
     /** O anfitrião começa: os lugares vazios são preenchidos por bots. */
     public function start(string $code, string $playerId, ?int $seed = null): array
     {
-        return $this->mutate($code, function (array &$room) use ($playerId, $seed) {
+        $room = $this->mutate($code, function (array &$room) use ($playerId, $seed) {
             if ($room['hostId'] !== $playerId) {
                 throw new TrucoException('Só quem criou a sala pode começar.');
             }
@@ -575,6 +662,10 @@ class RoomService
             ];
             $room['progress'] = null;
         });
+
+        $this->notifyStart($room, $playerId);
+
+        return $room;
     }
 
     // ------------------------------------------------------------------

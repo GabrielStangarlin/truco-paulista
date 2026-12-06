@@ -52,10 +52,13 @@ class QueueController extends Controller
     public function state(Request $request): JsonResponse
     {
         $playerId = $request->session()->get('player_id');
-        $status = $this->queue->status($playerId);
+        // ?oculto=1: o ecrã da fila está escondido (outra app); conta como presente,
+        // mas quando houver mesa recebe a notificação push.
+        $visible = ! $request->boolean('oculto');
+        $status = $this->queue->status($playerId, $visible);
         if ($status['status'] === 'waiting') {
             $this->queue->tick();
-            $status = $this->queue->status($playerId);
+            $status = $this->queue->status($playerId, $visible);
         }
 
         return response()->json($status);

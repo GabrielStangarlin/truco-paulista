@@ -42,6 +42,11 @@ ENV PHP_OPCACHE_ENABLE=1 \
 
 WORKDIR /var/www/html
 
+# GMP: contas das chaves das notificações push (Web Push) muito mais rápidas.
+USER root
+RUN install-php-extensions gmp
+USER www-data
+
 # Dependências PHP primeiro (fica em cache enquanto o composer.lock não muda).
 COPY --chown=www-data:www-data composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress

@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import PlayingCard from '../components/PlayingCard.vue';
+import PushToggle from '../components/PushToggle.vue';
 import TableChat from '../components/TableChat.vue';
 import { useSounds } from '../composables/useSounds';
 
@@ -38,7 +39,9 @@ const actions = computed(() => game.value?.actions ?? []);
 // ------------------------------------------------------------------
 
 async function refresh() {
-    const response = await fetch(`/s/${state.value.code}/estado`, { headers: { Accept: 'application/json' } });
+    // Com a aba escondida o servidor sabe que não estás a olhar e pode mandar a notificação "é a tua vez".
+    const hidden = document.visibilityState === 'hidden' ? '?oculto=1' : '';
+    const response = await fetch(`/s/${state.value.code}/estado${hidden}`, { headers: { Accept: 'application/json' } });
     if (!response.ok) return;
     const data = await response.json();
     // Mensagens que não chegaram em tempo real (ex.: WebSocket em baixo).
@@ -397,7 +400,10 @@ function stopTitleFlash() {
 }
 
 function onVisibility() {
-    if (!document.hidden) stopTitleFlash();
+    if (document.hidden) return;
+    stopTitleFlash();
+    // De volta à mesa (ex.: depois de tocar na notificação): atualiza logo.
+    refresh();
 }
 document.addEventListener('visibilitychange', onVisibility);
 
@@ -480,6 +486,7 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                 >
                     {{ state.options.botTalk ? '💬' : '🤐' }}
                 </button>
+                <PushToggle v-if="seated" variant="icon" />
                 <button v-if="seated && !state.away" class="rounded-full bg-black/30 px-3 py-1 text-xs ring-1 ring-emerald-700 hover:bg-black/50" @click="leave">
                     Sair
                 </button>
@@ -592,6 +599,10 @@ const raiseColors = ['bg-emerald-500 text-emerald-950', 'bg-red-600', 'bg-orange
                 </button>
                 <p v-else class="text-sm text-emerald-200/80">À espera que o anfitrião comece…</p>
             </div>
+            <PushToggle
+                class="mx-auto mt-6 max-w-md"
+                :text="state.isHost ? 'Avisa-me no telemóvel quando for a minha vez.' : 'Avisa-me no telemóvel quando a partida começar.'"
+            />
         </section>
 
         <!-- Mesa de jogo -->

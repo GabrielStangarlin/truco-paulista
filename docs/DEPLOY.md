@@ -69,6 +69,10 @@ REDIS_PASSWORD=GERAR
 # Email: "log" não envia nada (o jogo funciona na mesma). Para enviar, ver "Email" mais abaixo.
 MAIL_MAILER=log
 MAIL_FROM_ADDRESS=nao-responder@gstang.tech
+
+# Notificações push (opcional). Sem estas duas linhas ficam desligadas.
+VAPID_PUBLIC_KEY=GERAR
+VAPID_PRIVATE_KEY=GERAR
 ```
 
 | Variável | Como obter |
@@ -77,6 +81,7 @@ MAIL_FROM_ADDRESS=nao-responder@gstang.tech
 | `REVERB_APP_KEY`, `REVERB_APP_SECRET` | Dois valores diferentes de `openssl rand -hex 16` (ou qualquer gerador de texto aleatório, 32 letras/números) |
 | `DB_PASSWORD` | A palavra-passe do utilizador `truco` do MySQL do Infra |
 | `REDIS_PASSWORD` | Palavra-passe do Redis do Infra (o utilizador é `default`, não é preciso indicá-lo) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | No teu PC, na pasta do projeto: `php artisan truco:push-chaves` (gera-se uma vez; se mudarem, quem já tinha notificações ligadas tem de as ligar outra vez) |
 
 Carrega em **Save**. O Dokploy grava estas variáveis num `.env` ao lado do compose, e o compose passa-as aos contentores. `REVERB_APP_KEY` e `REVERB_PUBLIC_HOST` também entram na compilação do JavaScript: se mudarem, é preciso novo deploy.
 
@@ -220,3 +225,14 @@ Em **Configuration → General**, ativa **Auto Deploy**. Com o repositório púb
 - O service worker vem de `resources/pwa/sw.js` e é servido pela rota `/sw.js`. A versão muda sozinha a cada build (hash do `public/build/manifest.json`), por isso cada deploy faz aparecer o aviso "Há uma nova versão do jogo".
 - Só ficheiros estáticos vão para a cache. Páginas, estado da mesa e WebSockets vão sempre à rede.
 - O service worker só funciona com HTTPS (ou em `localhost`) e só é registado no build de produção (`npm run build`), não com `npm run dev`.
+
+## Notificações push
+
+- Ligam-se com `VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY` (gerar com `php artisan truco:push-chaves`). São variáveis normais, não de build: basta um **Redeploy** depois de as pôr.
+- O jogador liga-as num botão (ecrã da fila, sala de espera ou o sino 🔔 no topo da mesa). Nunca se pede permissão ao abrir o site. Convidados também podem.
+- Avisos: "É a tua vez" (só se não estiver a olhar para a mesa há 20 s), "A partida começou" e "Encontrámos partida". O mesmo jogador não recebe mais de um aviso por mesa a cada 30 s.
+- Com notificações ligadas, quem sai do ecrã da fila continua nela até 3 minutos (`TRUCO_PUSH_QUEUE_EXPIRE`).
+- O envio corre no serviço `queue`. Se as notificações não chegam, vê os logs dele.
+- iPhone: só com o jogo instalado no ecrã principal (iOS 16.4 ou mais recente) e aberto a partir do ícone.
+- Em `npm run dev` não há service worker, por isso não há notificações: testar com `npm run build`.
+

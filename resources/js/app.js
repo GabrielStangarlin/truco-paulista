@@ -5,6 +5,7 @@ import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 import PwaPrompt from './components/PwaPrompt.vue';
 import { registerPwa } from './pwa/register.js';
+import { initPush } from './pwa/push.js';
 
 // PWA: service worker (só em produção) e botão "Instalar".
 registerPwa();
@@ -31,6 +32,9 @@ createInertiaApp({
         return pages[`./pages/${name}.vue`];
     },
     setup({ el, App, props, plugin }) {
+        // Notificações push: só descobre o estado; pedir permissão fica para um clique do jogador.
+        initPush(props.initialPage.props.push?.publicKey ?? null).catch(() => {});
+
         createApp({ render: () => [h(App, props), h(PwaPrompt)] })
             .use(plugin)
             .mount(el);

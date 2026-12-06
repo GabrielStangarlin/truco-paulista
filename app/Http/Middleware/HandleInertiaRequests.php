@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Progression\ProgressionService;
+use App\Push\PushNotifier;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -39,6 +40,8 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'playerName' => fn () => $request->session()->get('player_name'),
+            // Chave pública das notificações push (null = desligadas no servidor).
+            'push' => fn () => ['publicKey' => PushNotifier::enabled() ? config('truco.push.public_key') : null],
             'auth' => fn () => [
                 'user' => $request->user() === null ? null : [
                     ...$request->user()->only(['id', 'name', 'rating']),
