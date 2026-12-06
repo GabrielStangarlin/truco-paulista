@@ -22,9 +22,10 @@ const suit = computed(() => (props.code ? SUITS[props.code.slice(-1)] : null));
 const isManilha = computed(() => props.code && rank.value === props.manilha);
 
 const sizes = {
-    sm: 'w-10 h-14 text-sm',
-    md: 'w-12 h-[4.25rem] text-base sm:w-14 sm:h-20 sm:text-lg',
-    lg: 'w-[4.5rem] h-[6.25rem] text-xl sm:w-24 sm:h-36 sm:text-3xl',
+    // ~20% maiores que antes; no telemóvel o aumento é menor para a mesa caber
+    sm: 'w-11 h-[3.875rem] text-base sm:w-12 sm:h-[4.25rem] sm:text-lg',
+    md: 'w-14 h-20 text-lg sm:w-[4.25rem] sm:h-24 sm:text-xl',
+    lg: 'w-[5rem] h-[7rem] text-2xl sm:w-28 sm:h-[10.5rem] sm:text-4xl',
 };
 </script>
 
