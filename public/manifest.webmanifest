@@ -1,0 +1,19 @@
+{
+    "id": "/",
+    "name": "Truco Paulista",
+    "short_name": "Truco",
+    "description": "Truco paulista online, com amigos ou contra bots.",
+    "lang": "pt",
+    "start_url": "/?origem=app",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#022c22",
+    "theme_color": "#022c22",
+    "categories": ["games"],
+    "icons": [
+        { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}

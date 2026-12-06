@@ -3,6 +3,11 @@ import { createApp, h } from 'vue';
 import { createInertiaApp } from '@inertiajs/vue3';
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
+import PwaPrompt from './components/PwaPrompt.vue';
+import { registerPwa } from './pwa/register.js';
+
+// PWA: service worker (só em produção) e botão "Instalar".
+registerPwa();
 
 // Ligação em tempo real ao Reverb. Se não houver configuração, a mesa
 // continua a funcionar com atualização periódica.
@@ -26,7 +31,7 @@ createInertiaApp({
         return pages[`./pages/${name}.vue`];
     },
     setup({ el, App, props, plugin }) {
-        createApp({ render: () => h(App, props) })
+        createApp({ render: () => [h(App, props), h(PwaPrompt)] })
             .use(plugin)
             .mount(el);
     },

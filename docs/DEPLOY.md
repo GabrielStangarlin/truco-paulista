@@ -213,3 +213,10 @@ Em **Configuration → General**, ativa **Auto Deploy**. Com o repositório púb
 | Jogadas só aparecem passados segundos | WebSocket sem ligação: `REVERB_PUBLIC_HOST` errado, falta o domínio no serviço `reverb`, ou não foi marcado como Build Variable |
 | Erro 419 ao submeter formulários | `APP_URL` não coincide com o domínio aberto no browser |
 | "Demasiados pedidos" ao jogar | Limites em `AppServiceProvider::configureRateLimiting()` |
+
+## PWA (instalar no telemóvel)
+
+- O manifest está em `public/manifest.webmanifest` e os ícones em `public/icons/`. Para trocar o nome curto ("Truco") ou o ícone, basta mudar esses ficheiros (e `apple-mobile-web-app-title` em `resources/views/app.blade.php`).
+- O service worker vem de `resources/pwa/sw.js` e é servido pela rota `/sw.js`. A versão muda sozinha a cada build (hash do `public/build/manifest.json`), por isso cada deploy faz aparecer o aviso "Há uma nova versão do jogo".
+- Só ficheiros estáticos vão para a cache. Páginas, estado da mesa e WebSockets vão sempre à rede.
+- O service worker só funciona com HTTPS (ou em `localhost`) e só é registado no build de produção (`npm run build`), não com `npm run dev`.
