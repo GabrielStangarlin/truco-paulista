@@ -10,6 +10,10 @@ on:
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    # O PHP da máquina do GitHub traz o Xdebug ligado, que corta partidas longas
+    # (bots a jogar até ao fim) ao chegar a 256 chamadas encadeadas. Desligamos aqui.
+    env:
+      XDEBUG_MODE: 'off'
     steps:
       - uses: actions/checkout@v4
 
